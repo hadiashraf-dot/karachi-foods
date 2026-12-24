@@ -1,0 +1,6 @@
+{
+  "name": "DineFlow Pakistan — Karachi Foods",
+  "description": "Restaurant QR ordering and staff management platform for Karachi Foods, built with React, TypeScript, Tailwind CSS, and Supabase.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

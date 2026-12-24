@@ -1,0 +1,74 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Fraunces", Georgia, serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --color-brand-50: #F8F3EE;
+  --color-brand-100: #EFE6DB;
+  --color-brand-200: #DECBB8;
+  --color-brand-300: #C5A88E;
+  --color-brand-400: #A27C60;
+  --color-brand-500: #79523D;
+  --color-brand-600: #664432;
+  --color-brand-700: #533627;
+  --color-brand-800: #3E281D;
+  --color-brand-900: #2C1C14;
+
+  --color-canvas: #FAF7F2;
+  --color-surface: #FFFFFF;
+  --color-surface-muted: #F3EDE3;
+  --color-line: #E6DDD1;
+  --color-ink: #2C1C14;
+  --color-ink-muted: #6B584C;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    overflow-x: hidden;
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
+  }
+
+  h1, h2, h3 {
+    text-wrap: balance;
+  }
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Hide scrollbars on horizontal mobile category strip while keeping smooth scroll */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Subtle print styling for printable table QR cards */
+@media print {
+  body {
+    background: #FFFFFF !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+  .print-only {
+    display: block !important;
+  }
+}

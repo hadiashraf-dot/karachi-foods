@@ -62,7 +62,7 @@ ON CONFLICT (id) DO UPDATE SET role = 'super_admin', is_active = true;
 ```env
 VITE_SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co
 VITE_SUPABASE_ANON_KEY=YOUR_PUBLIC_ANON_KEY
-VITE_APP_URL=https://your-domain.vercel.app
+VITE_APP_URL=https://karachi-foods-liart.vercel.app
 VITE_RESTAURANT_SLUG=karachi-foods
 ```
 

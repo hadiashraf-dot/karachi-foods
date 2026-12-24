@@ -8,7 +8,7 @@ import seedSql from '../../supabase/seed.sql?raw';
 
 const ENV_SNIPPET = `VITE_SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co
 VITE_SUPABASE_ANON_KEY=YOUR_PUBLIC_ANON_KEY
-VITE_APP_URL=https://your-production-domain.vercel.app
+VITE_APP_URL=https://karachi-foods-liart.vercel.app
 VITE_RESTAURANT_SLUG=karachi-foods`;
 
 const ADMIN_SQL_SNIPPET = `INSERT INTO public.profiles (id, restaurant_id, full_name, email, role, is_active)

@@ -100,7 +100,16 @@ export const DEFAULT_RESTAURANT_SLUG =
 export function getPublicAppOrigin(): string {
   const configured = (import.meta.env.VITE_APP_URL as string | undefined)?.trim();
   if (configured) {
-    return configured.replace(/\/+$/, '');
+    const cleaned = configured.replace(/^['"]+|['"]+$/g, '').trim().replace(/\/+$/, '');
+    try {
+      const parsed = new URL(cleaned);
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+        return parsed.origin;
+      }
+    } catch {
+      return cleaned.replace(/\/menu(?:\/.*)?$/i, '').replace(/\/+$/, '');
+    }
+    return cleaned;
   }
   return window.location.origin.replace(/\/+$/, '');
 }

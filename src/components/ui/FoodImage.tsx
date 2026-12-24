@@ -36,11 +36,11 @@ export function FoodImage({ src, alt, categoryHint, className = '' }: FoodImageP
   if (!effectiveSrc) {
     return (
       <div
-        className={`flex flex-col items-center justify-center bg-[#F3EDE3] text-[#79523D]/70 ${className}`}
+        className={`flex flex-col items-center justify-center bg-[#1C1C21] text-accent/70 ${className}`}
         aria-label={alt}
       >
         <UtensilsCrossed className="h-7 w-7 stroke-[1.5]" />
-        <span className="mt-1.5 px-3 text-center text-xs font-medium text-[#6B584C] line-clamp-1">
+        <span className="mt-1.5 px-3 text-center text-xs font-medium text-[#A1A1AA] line-clamp-1">
           {alt}
         </span>
       </div>

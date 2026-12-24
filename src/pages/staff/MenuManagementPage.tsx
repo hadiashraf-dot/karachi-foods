@@ -5,6 +5,7 @@ import { FoodImage } from '../../components/ui/FoodImage';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { TableRowsSkeleton } from '../../components/ui/LoadingSkeleton';
 import { useAuth } from '../../context/AuthContext';
+import { useBranding } from '../../context/BrandingContext';
 import { useToast } from '../../context/ToastContext';
 import {
   deleteMenuItem,
@@ -44,6 +45,7 @@ const EMPTY_FORM: ItemFormState = {
 
 export function MenuManagementPage() {
   const { profile, isAdmin } = useAuth();
+  const { branding } = useBranding();
   const { showToast } = useToast();
 
   const [items, setItems] = useState<MenuItem[]>([]);
@@ -215,6 +217,9 @@ export function MenuManagementPage() {
     }
   };
 
+  const inputClass =
+    'mt-1.5 min-h-[42px] w-full rounded-xl border border-[#27272E] bg-[#0F0F12] px-3.5 text-sm text-[#F5F5F4] placeholder:text-[#71717A] focus:border-[var(--accent)] focus:outline-none';
+
   return (
     <StaffLayout
       title="Menu Items"
@@ -225,7 +230,7 @@ export function MenuManagementPage() {
             type="button"
             disabled={categories.length === 0}
             onClick={openCreateModal}
-            className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-[#79523D] px-4 py-2 text-sm font-medium text-white hover:bg-[#664432] disabled:opacity-50 whitespace-nowrap"
+            className="bg-accent inline-flex min-h-[42px] items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-semibold transition-opacity hover:opacity-90 disabled:opacity-50 whitespace-nowrap"
           >
             <Plus className="h-4 w-4" />
             Add Item
@@ -234,14 +239,14 @@ export function MenuManagementPage() {
       }
     >
       {/* Category Filter Bar */}
-      <div className="no-scrollbar -mx-4 flex items-center gap-1.5 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0">
+      <div className="no-scrollbar -mx-4 flex items-center gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0">
         <button
           type="button"
           onClick={() => setCategoryFilter('all')}
-          className={`min-h-[38px] shrink-0 rounded-xl px-3.5 py-1.5 text-xs font-medium whitespace-nowrap ${
+          className={`min-h-[38px] shrink-0 rounded-xl px-3.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
             categoryFilter === 'all'
-              ? 'bg-[#79523D] text-white'
-              : 'bg-[#F3EDE3] text-[#2C1C14] hover:bg-[#EFE6DB]'
+              ? 'bg-accent font-semibold'
+              : 'border border-[#27272E] bg-[#141417] text-[#A1A1AA] hover:border-[#35353E] hover:text-[#F5F5F4]'
           }`}
         >
           All ({items.length})
@@ -251,10 +256,10 @@ export function MenuManagementPage() {
             key={cat.id}
             type="button"
             onClick={() => setCategoryFilter(cat.id)}
-            className={`min-h-[38px] shrink-0 rounded-xl px-3.5 py-1.5 text-xs font-medium whitespace-nowrap ${
+            className={`min-h-[38px] shrink-0 rounded-xl px-3.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
               categoryFilter === cat.id
-                ? 'bg-[#79523D] text-white'
-                : 'bg-[#F3EDE3] text-[#2C1C14] hover:bg-[#EFE6DB]'
+                ? 'bg-accent font-semibold'
+                : 'border border-[#27272E] bg-[#141417] text-[#A1A1AA] hover:border-[#35353E] hover:text-[#F5F5F4]'
             }`}
           >
             {cat.name}
@@ -263,7 +268,7 @@ export function MenuManagementPage() {
       </div>
 
       {error && (
-        <div className="mt-5 rounded-xl border border-[#EBCACA] bg-[#FDF2F2] px-4 py-3 text-sm text-[#9B2C2C]">
+        <div className="mt-5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-200">
           {error}
         </div>
       )}
@@ -272,19 +277,19 @@ export function MenuManagementPage() {
         {loading ? (
           <TableRowsSkeleton rows={6} />
         ) : categories.length === 0 ? (
-          <div className="rounded-2xl border border-[#E6DDD1] bg-white p-10 text-center">
-            <h2 className="font-display text-lg font-semibold text-[#2C1C14]">
+          <div className="rounded-2xl border border-[#27272E] bg-[#141417] p-10 text-center">
+            <h2 className="font-display text-lg font-semibold text-[#F5F5F4]">
               Create a category first
             </h2>
-            <p className="mt-1 text-sm text-[#6B584C]">
+            <p className="mt-1 text-sm text-[#A1A1AA]">
               Menu items belong to categories. Add categories like BBQ &amp; Tikka or Karahi first.
             </p>
           </div>
         ) : filteredItems.length === 0 ? (
-          <div className="rounded-2xl border border-[#E6DDD1] bg-white p-10 text-center">
-            <h2 className="font-display text-lg font-semibold text-[#2C1C14]">No items yet</h2>
-            <p className="mt-1 text-sm text-[#6B584C]">
-              Add your first dish to display it on the Karachi Foods QR menu.
+          <div className="rounded-2xl border border-[#27272E] bg-[#141417] p-10 text-center">
+            <h2 className="font-display text-lg font-semibold text-[#F5F5F4]">No items yet</h2>
+            <p className="mt-1 text-sm text-[#A1A1AA]">
+              Add your first dish to display it on the {branding.restaurantName} QR menu.
             </p>
           </div>
         ) : (
@@ -294,31 +299,35 @@ export function MenuManagementPage() {
               return (
                 <div
                   key={item.id}
-                  className="flex gap-4 rounded-2xl border border-[#E6DDD1] bg-white p-4"
+                  className="flex gap-4 rounded-2xl border border-[#27272E] bg-[#141417] p-4 transition-colors hover:border-[#35353E]"
                 >
                   <FoodImage
                     src={item.image_url}
                     alt={item.name}
                     categoryHint={cat?.slug}
-                    className="h-24 w-24 shrink-0 rounded-xl"
+                    className="h-24 w-24 shrink-0 rounded-xl border border-[#27272E]"
                   />
                   <div className="flex min-w-0 flex-1 flex-col">
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <p className="text-xs text-[#6B584C]">
+                        <p className="text-xs text-[#A1A1AA]">
                           {cat?.name || 'Uncategorized'}
-                          {item.is_popular ? ' · Popular' : ''}
+                          {item.is_popular ? (
+                            <span className="text-accent font-medium"> · Popular</span>
+                          ) : null}
                         </p>
-                        <h3 className="truncate font-display text-base font-semibold text-[#2C1C14]">
+                        <h3 className="truncate font-display text-base font-semibold text-[#F5F5F4]">
                           {item.name}
                         </h3>
                       </div>
-                      <span className="shrink-0 text-sm font-semibold text-[#79523D] tabular-nums">
+                      <span className="text-accent shrink-0 font-mono text-sm font-semibold tabular-nums">
                         {formatPKR(item.price)}
                       </span>
                     </div>
 
-                    <p className="mt-1 line-clamp-2 text-xs text-[#6B584C]">{item.description}</p>
+                    <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-[#A1A1AA]">
+                      {item.description}
+                    </p>
 
                     <div className="mt-auto flex flex-wrap items-center justify-between gap-2 pt-3">
                       <div className="flex items-center gap-3 text-xs">
@@ -326,19 +335,19 @@ export function MenuManagementPage() {
                           type="button"
                           disabled={!isAdmin}
                           onClick={() => void handleToggle(item, 'is_available')}
-                          className={`font-medium disabled:opacity-60 ${
-                            item.is_available ? 'text-[#1B5E40]' : 'text-[#9B2C2C]'
+                          className={`font-medium transition-opacity hover:opacity-80 disabled:opacity-60 ${
+                            item.is_available ? 'text-emerald-400' : 'text-rose-400'
                           }`}
                         >
                           {item.is_available ? 'Available' : 'Unavailable'}
                         </button>
-                        <span className="text-[#E6DDD1]">|</span>
+                        <span className="text-[#27272E]">|</span>
                         <button
                           type="button"
                           disabled={!isAdmin}
                           onClick={() => void handleToggle(item, 'is_popular')}
-                          className={`font-medium disabled:opacity-60 ${
-                            item.is_popular ? 'text-[#79523D]' : 'text-[#8E7C70]'
+                          className={`font-medium transition-opacity hover:opacity-80 disabled:opacity-60 ${
+                            item.is_popular ? 'text-accent' : 'text-[#71717A]'
                           }`}
                         >
                           {item.is_popular ? 'Popular' : 'Standard'}
@@ -351,7 +360,7 @@ export function MenuManagementPage() {
                             type="button"
                             onClick={() => openEditModal(item)}
                             aria-label={`Edit ${item.name}`}
-                            className="flex h-8 w-8 items-center justify-center rounded-lg text-[#6B584C] hover:bg-[#F3EDE3] hover:text-[#2C1C14]"
+                            className="flex h-8 w-8 items-center justify-center rounded-lg text-[#A1A1AA] transition-colors hover:bg-[#1C1C21] hover:text-[#F5F5F4]"
                           >
                             <Pencil className="h-4 w-4" />
                           </button>
@@ -359,7 +368,7 @@ export function MenuManagementPage() {
                             type="button"
                             onClick={() => setDeletingItem(item)}
                             aria-label={`Delete ${item.name}`}
-                            className="flex h-8 w-8 items-center justify-center rounded-lg text-[#6B584C] hover:bg-[#FDF2F2] hover:text-[#9B2C2C]"
+                            className="flex h-8 w-8 items-center justify-center rounded-lg text-[#A1A1AA] transition-colors hover:bg-rose-500/15 hover:text-rose-300"
                           >
                             <Trash2 className="h-4 w-4" />
                           </button>
@@ -377,47 +386,47 @@ export function MenuManagementPage() {
       {/* Add / Edit Item Modal */}
       {modalOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#2C1C14]/50 p-4 backdrop-blur-[2px]"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
           role="dialog"
           aria-modal="true"
         >
-          <div className="flex max-h-[90vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-[#E6DDD1] bg-white shadow-2xl">
-            <div className="flex items-center justify-between border-b border-[#E6DDD1] px-6 py-4">
-              <h2 className="font-display text-xl font-semibold text-[#2C1C14]">
+          <div className="flex max-h-[90vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-[#27272E] bg-[#141417] shadow-2xl">
+            <div className="flex items-center justify-between border-b border-[#27272E] px-6 py-4">
+              <h2 className="font-display text-xl font-semibold text-[#F5F5F4]">
                 {editingItem ? 'Edit Menu Item' : 'Add Menu Item'}
               </h2>
               <button
                 type="button"
                 onClick={() => setModalOpen(false)}
-                className="rounded-lg p-1.5 text-[#6B584C] hover:bg-[#F3EDE3]"
+                className="rounded-lg p-1.5 text-[#A1A1AA] transition-colors hover:bg-[#1C1C21] hover:text-[#F5F5F4]"
               >
                 <X className="h-5 w-5" />
               </button>
             </div>
 
-            <form onSubmit={handleSave} className="flex-1 space-y-4 overflow-y-auto px-6 py-5">
+            <form onSubmit={handleSave} className="kds-scroll flex-1 space-y-4 overflow-y-auto px-6 py-5">
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div className="sm:col-span-2">
-                  <label className="block text-sm font-medium text-[#2C1C14]">Item Name *</label>
+                  <label className="block text-sm font-medium text-[#F5F5F4]">Item Name *</label>
                   <input
                     type="text"
                     required
                     value={form.name}
                     onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))}
-                    className="mt-1 min-h-[42px] w-full rounded-xl border border-[#E6DDD1] bg-[#FAF7F2] px-3.5 text-sm focus:border-[#79523D] focus:bg-white focus:outline-none"
+                    className={inputClass}
                   />
                 </div>
 
                 <div>
-                  <label className="block text-sm font-medium text-[#2C1C14]">Category *</label>
+                  <label className="block text-sm font-medium text-[#F5F5F4]">Category *</label>
                   <select
                     required
                     value={form.category_id}
                     onChange={(e) => setForm((p) => ({ ...p, category_id: e.target.value }))}
-                    className="mt-1 min-h-[42px] w-full rounded-xl border border-[#E6DDD1] bg-[#FAF7F2] px-3 text-sm focus:border-[#79523D] focus:bg-white focus:outline-none"
+                    className={inputClass}
                   >
                     {categories.map((c) => (
-                      <option key={c.id} value={c.id}>
+                      <option key={c.id} value={c.id} className="bg-[#141417] text-[#F5F5F4]">
                         {c.name}
                       </option>
                     ))}
@@ -425,7 +434,7 @@ export function MenuManagementPage() {
                 </div>
 
                 <div>
-                  <label className="block text-sm font-medium text-[#2C1C14]">Price (PKR) *</label>
+                  <label className="block text-sm font-medium text-[#F5F5F4]">Price (PKR) *</label>
                   <input
                     type="number"
                     required
@@ -433,33 +442,33 @@ export function MenuManagementPage() {
                     step="1"
                     value={form.price}
                     onChange={(e) => setForm((p) => ({ ...p, price: e.target.value }))}
-                    className="mt-1 min-h-[42px] w-full rounded-xl border border-[#E6DDD1] bg-[#FAF7F2] px-3.5 text-sm tabular-nums focus:border-[#79523D] focus:bg-white focus:outline-none"
+                    className={`${inputClass} font-mono tabular-nums`}
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-[#2C1C14]">Description</label>
+                <label className="block text-sm font-medium text-[#F5F5F4]">Description</label>
                 <textarea
                   rows={2}
                   value={form.description}
                   onChange={(e) => setForm((p) => ({ ...p, description: e.target.value }))}
-                  className="mt-1 w-full rounded-xl border border-[#E6DDD1] bg-[#FAF7F2] px-3.5 py-2 text-sm focus:border-[#79523D] focus:bg-white focus:outline-none"
+                  className="mt-1.5 w-full rounded-xl border border-[#27272E] bg-[#0F0F12] px-3.5 py-2.5 text-sm text-[#F5F5F4] placeholder:text-[#71717A] focus:border-[var(--accent)] focus:outline-none"
                 />
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-[#2C1C14]">Food Image</label>
-                <div className="mt-1 flex flex-col gap-2 sm:flex-row">
+                <label className="block text-sm font-medium text-[#F5F5F4]">Food Image</label>
+                <div className="mt-1.5 flex flex-col gap-2 sm:flex-row">
                   <input
                     type="url"
                     value={form.image_url}
                     onChange={(e) => setForm((p) => ({ ...p, image_url: e.target.value }))}
                     placeholder="https://... or upload below"
-                    className="min-h-[42px] flex-1 rounded-xl border border-[#E6DDD1] bg-[#FAF7F2] px-3.5 text-sm focus:border-[#79523D] focus:bg-white focus:outline-none"
+                    className="min-h-[42px] flex-1 rounded-xl border border-[#27272E] bg-[#0F0F12] px-3.5 text-sm text-[#F5F5F4] placeholder:text-[#71717A] focus:border-[var(--accent)] focus:outline-none"
                   />
-                  <label className="inline-flex min-h-[42px] cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[#E6DDD1] bg-white px-4 text-xs font-medium text-[#2C1C14] hover:bg-[#F3EDE3] whitespace-nowrap">
-                    <Upload className="h-4 w-4 text-[#79523D]" />
+                  <label className="inline-flex min-h-[42px] cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[#27272E] bg-[#1C1C21] px-4 text-xs font-medium text-[#F5F5F4] transition-colors hover:border-[#35353E] hover:bg-[#232329] whitespace-nowrap">
+                    <Upload className="text-accent h-4 w-4" />
                     <span>{uploading ? 'Uploading...' : 'Upload'}</span>
                     <input
                       type="file"
@@ -473,63 +482,63 @@ export function MenuManagementPage() {
               </div>
 
               <div className="flex flex-wrap items-center gap-6 pt-1">
-                <label className="flex items-center gap-2 text-sm text-[#2C1C14]">
+                <label className="flex cursor-pointer items-center gap-2 text-sm text-[#F5F5F4]">
                   <input
                     type="checkbox"
                     checked={form.is_available}
                     onChange={(e) => setForm((p) => ({ ...p, is_available: e.target.checked }))}
-                    className="h-4 w-4 rounded border-[#C5A88E] text-[#79523D] focus:ring-[#79523D]"
+                    className="h-4 w-4 rounded border-[#35353E] bg-[#0F0F12] accent-[var(--accent)]"
                   />
                   Available for ordering
                 </label>
 
-                <label className="flex items-center gap-2 text-sm text-[#2C1C14]">
+                <label className="flex cursor-pointer items-center gap-2 text-sm text-[#F5F5F4]">
                   <input
                     type="checkbox"
                     checked={form.is_popular}
                     onChange={(e) => setForm((p) => ({ ...p, is_popular: e.target.checked }))}
-                    className="h-4 w-4 rounded border-[#C5A88E] text-[#79523D] focus:ring-[#79523D]"
+                    className="h-4 w-4 rounded border-[#35353E] bg-[#0F0F12] accent-[var(--accent)]"
                   />
                   Mark as bestseller
                 </label>
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-[#2C1C14]">
+                <label className="block text-sm font-medium text-[#F5F5F4]">
                   Display Order
                 </label>
                 <input
                   type="number"
                   value={form.display_order}
                   onChange={(e) => setForm((p) => ({ ...p, display_order: e.target.value }))}
-                  className="mt-1 min-h-[42px] w-28 rounded-xl border border-[#E6DDD1] bg-[#FAF7F2] px-3.5 text-sm tabular-nums focus:border-[#79523D] focus:bg-white focus:outline-none"
+                  className="mt-1.5 min-h-[42px] w-28 rounded-xl border border-[#27272E] bg-[#0F0F12] px-3.5 font-mono text-sm text-[#F5F5F4] tabular-nums focus:border-[var(--accent)] focus:outline-none"
                 />
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-[#2C1C14]">
+                <label className="block text-sm font-medium text-[#F5F5F4]">
                   Customizations JSON (optional)
                 </label>
                 <textarea
                   rows={3}
                   value={form.options_text}
                   onChange={(e) => setForm((p) => ({ ...p, options_text: e.target.value }))}
-                  className="mt-1 w-full rounded-xl border border-[#E6DDD1] bg-[#FAF7F2] px-3.5 py-2 font-mono text-xs focus:border-[#79523D] focus:bg-white focus:outline-none"
+                  className="mt-1.5 w-full rounded-xl border border-[#27272E] bg-[#0F0F12] px-3.5 py-2 font-mono text-xs text-[#F5F5F4] focus:border-[var(--accent)] focus:outline-none"
                 />
               </div>
 
-              <div className="flex justify-end gap-2.5 border-t border-[#E6DDD1] pt-4">
+              <div className="flex justify-end gap-2.5 border-t border-[#27272E] pt-4">
                 <button
                   type="button"
                   onClick={() => setModalOpen(false)}
-                  className="min-h-[42px] rounded-xl border border-[#E6DDD1] bg-white px-4 text-sm font-medium text-[#2C1C14] hover:bg-[#F3EDE3]"
+                  className="min-h-[42px] rounded-xl border border-[#27272E] bg-[#1C1C21] px-4 text-sm font-medium text-[#F5F5F4] transition-colors hover:bg-[#232329]"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={saving || uploading}
-                  className="min-h-[42px] rounded-xl bg-[#79523D] px-5 text-sm font-semibold text-white hover:bg-[#664432] disabled:opacity-60"
+                  className="bg-accent min-h-[42px] rounded-xl px-5 text-sm font-semibold transition-opacity hover:opacity-90 disabled:opacity-60"
                 >
                   {saving ? 'Saving...' : editingItem ? 'Save Changes' : 'Create Item'}
                 </button>

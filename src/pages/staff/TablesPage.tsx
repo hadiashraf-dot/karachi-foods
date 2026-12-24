@@ -5,11 +5,11 @@ import { StaffLayout } from '../../components/staff/StaffLayout';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { TableRowsSkeleton } from '../../components/ui/LoadingSkeleton';
 import { useAuth } from '../../context/AuthContext';
+import { useBranding } from '../../context/BrandingContext';
 import { useToast } from '../../context/ToastContext';
 import {
   deleteTable,
   fetchAllTables,
-  fetchRestaurantSettings,
   saveTable,
 } from '../../services/staffService';
 import { getReadableError } from '../../services/supabase';
@@ -22,11 +22,11 @@ import type { RestaurantTable } from '../../types/database';
 
 export function TablesPage() {
   const { profile, isAdmin } = useAuth();
+  const { branding } = useBranding();
   const { showToast } = useToast();
 
   const [tables, setTables] = useState<RestaurantTable[]>([]);
   const [qrMap, setQrMap] = useState<Record<string, string>>({});
-  const [restaurantName, setRestaurantName] = useState('Karachi Foods');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -43,18 +43,15 @@ export function TablesPage() {
 
   const publicOrigin = getPublicAppOrigin();
   const usingLocalhost = isLocalhostOrigin(publicOrigin);
+  const restaurantName = branding.restaurantName;
 
   const loadData = useCallback(async () => {
     if (!profile?.restaurant_id) return;
     setLoading(true);
     setError(null);
     try {
-      const [rows, settings] = await Promise.all([
-        fetchAllTables(profile.restaurant_id),
-        fetchRestaurantSettings(profile.restaurant_id),
-      ]);
+      const rows = await fetchAllTables(profile.restaurant_id);
       setTables(rows);
-      setRestaurantName(settings.restaurant_name || 'Karachi Foods');
 
       const generated: Record<string, string> = {};
       await Promise.all(
@@ -63,7 +60,7 @@ export function TablesPage() {
           generated[t.id] = await QRCode.toDataURL(url, {
             width: 512,
             margin: 2,
-            color: { dark: '#2C1C14', light: '#FFFFFF' },
+            color: { dark: '#111111', light: '#FFFFFF' },
           });
         })
       );
@@ -126,9 +123,10 @@ export function TablesPage() {
   const handleDownloadQr = (table: RestaurantTable) => {
     const dataUrl = qrMap[table.id];
     if (!dataUrl) return;
+    const safeSlug = restaurantName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'restaurant';
     const link = document.createElement('a');
     link.href = dataUrl;
-    link.download = `karachi-foods-table-${table.table_code}-qr.png`;
+    link.download = `${safeSlug}-table-${table.table_code}-qr.png`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -153,6 +151,9 @@ export function TablesPage() {
     }
   };
 
+  const inputClass =
+    'mt-1.5 min-h-[42px] w-full rounded-xl border border-[#27272E] bg-[#0F0F12] px-3.5 text-sm text-[#F5F5F4] placeholder:text-[#71717A] focus:border-[var(--accent)] focus:outline-none';
+
   return (
     <StaffLayout
       title="Tables & QR Codes"
@@ -163,7 +164,7 @@ export function TablesPage() {
             <button
               type="button"
               onClick={handlePrint}
-              className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-[#E6DDD1] bg-white px-4 py-2 text-sm font-medium text-[#2C1C14] hover:bg-[#F3EDE3] whitespace-nowrap"
+              className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-[#27272E] bg-[#141417] px-4 py-2 text-sm font-medium text-[#F5F5F4] transition-colors hover:border-[#35353E] hover:bg-[#1C1C21] whitespace-nowrap"
             >
               <Printer className="h-4 w-4" />
               <span className="hidden sm:inline">Print All</span>
@@ -173,7 +174,7 @@ export function TablesPage() {
             <button
               type="button"
               onClick={openCreate}
-              className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-[#79523D] px-4 py-2 text-sm font-medium text-white hover:bg-[#664432] whitespace-nowrap"
+              className="bg-accent inline-flex min-h-[42px] items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-semibold transition-opacity hover:opacity-90 whitespace-nowrap"
             >
               <Plus className="h-4 w-4" />
               Add Table
@@ -183,7 +184,7 @@ export function TablesPage() {
       }
     >
       {usingLocalhost && (
-        <div className="no-print mb-5 flex items-start gap-2.5 rounded-xl border border-[#EAD8B7] bg-[#FDF6E9] px-4 py-3 text-sm text-[#8A5A1A]">
+        <div className="no-print mb-5 flex items-start gap-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
           <span>
             Set <code className="font-mono text-xs">VITE_APP_URL</code> to your deployed domain before printing QR codes so customers are not routed to localhost.
@@ -192,7 +193,7 @@ export function TablesPage() {
       )}
 
       {error && (
-        <div className="no-print mb-5 rounded-xl border border-[#EBCACA] bg-[#FDF2F2] px-4 py-3 text-sm text-[#9B2C2C]">
+        <div className="no-print mb-5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-200">
           {error}
         </div>
       )}
@@ -200,9 +201,9 @@ export function TablesPage() {
       {loading ? (
         <TableRowsSkeleton rows={6} />
       ) : tables.length === 0 ? (
-        <div className="rounded-2xl border border-[#E6DDD1] bg-white p-10 text-center">
-          <h2 className="font-display text-lg font-semibold text-[#2C1C14]">No tables added yet</h2>
-          <p className="mt-1 text-sm text-[#6B584C]">
+        <div className="rounded-2xl border border-[#27272E] bg-[#141417] p-10 text-center">
+          <h2 className="font-display text-lg font-semibold text-[#F5F5F4]">No tables added yet</h2>
+          <p className="mt-1 text-sm text-[#A1A1AA]">
             Add Tables 01–10 (or run <code className="font-mono text-xs">supabase/seed.sql</code>) to generate printable QR codes.
           </p>
         </div>
@@ -213,38 +214,40 @@ export function TablesPage() {
             return (
               <div
                 key={table.id}
-                className="flex flex-col items-center rounded-2xl border border-[#E6DDD1] bg-white p-5 text-center break-inside-avoid"
+                className="print-card flex flex-col items-center rounded-2xl border border-[#27272E] bg-[#141417] p-5 text-center break-inside-avoid transition-colors hover:border-[#35353E]"
               >
-                <p className="text-xs font-medium text-[#6B584C]">{restaurantName}</p>
-                <h3 className="mt-0.5 font-display text-xl font-semibold text-[#2C1C14]">
+                <p className="text-xs font-medium text-[#A1A1AA]">{restaurantName}</p>
+                <h3 className="mt-0.5 font-display text-xl font-semibold text-[#F5F5F4]">
                   {table.label}
                 </h3>
-                <p className="mt-0.5 text-xs text-[#6B584C]">
+                <p className="mt-0.5 text-xs text-[#A1A1AA]">
                   Seats {table.capacity} ·{' '}
-                  <span className={table.is_active ? 'text-[#1B5E40]' : 'text-[#9B2C2C]'}>
+                  <span className={table.is_active ? 'text-emerald-400' : 'text-rose-400'}>
                     {table.is_active ? 'Active' : 'Inactive'}
                   </span>
                 </p>
 
                 {qrMap[table.id] ? (
-                  <img
-                    src={qrMap[table.id]}
-                    alt={`QR code for ${table.label}`}
-                    className="mt-4 h-44 w-44 rounded-xl border border-[#E6DDD1] bg-white p-2"
-                  />
+                  <div className="mt-4 rounded-xl bg-white p-2.5 shadow-sm ring-1 ring-black/10">
+                    <img
+                      src={qrMap[table.id]}
+                      alt={`QR code for ${table.label}`}
+                      className="h-44 w-44"
+                    />
+                  </div>
                 ) : (
-                  <div className="mt-4 h-44 w-44 animate-pulse rounded-xl bg-[#EFE6DB]" />
+                  <div className="mt-4 h-48 w-48 animate-pulse rounded-xl bg-[#1C1C21]" />
                 )}
 
-                <p className="mt-3 max-w-full truncate font-mono text-[11px] text-[#6B584C]">
+                <p className="mt-3 max-w-full truncate font-mono text-[11px] text-[#71717A]">
                   {targetUrl}
                 </p>
 
-                <div className="no-print mt-4 flex w-full items-center justify-center gap-2 border-t border-[#F3EDE3] pt-4">
+                <div className="no-print mt-4 flex w-full items-center justify-center gap-2 border-t border-[#27272E] pt-4">
                   <button
                     type="button"
                     onClick={() => handleDownloadQr(table)}
-                    className="inline-flex min-h-[38px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#79523D] px-3 py-2 text-xs font-semibold text-white hover:bg-[#664432] whitespace-nowrap"
+                    className="bg-accent inline-flex min-h-[38px] flex-1 items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition-opacity hover:opacity-90 whitespace-nowrap"
                   >
                     <Download className="h-3.5 w-3.5" />
                     Download PNG
@@ -255,7 +258,7 @@ export function TablesPage() {
                         type="button"
                         onClick={() => openEdit(table)}
                         aria-label={`Edit ${table.label}`}
-                        className="flex h-[38px] w-[38px] items-center justify-center rounded-xl border border-[#E6DDD1] text-[#6B584C] hover:bg-[#F3EDE3]"
+                        className="flex h-[38px] w-[38px] items-center justify-center rounded-xl border border-[#27272E] bg-[#0F0F12] text-[#A1A1AA] transition-colors hover:border-[#35353E] hover:text-[#F5F5F4]"
                       >
                         <Pencil className="h-4 w-4" />
                       </button>
@@ -263,7 +266,7 @@ export function TablesPage() {
                         type="button"
                         onClick={() => setDeleteTarget(table)}
                         aria-label={`Delete ${table.label}`}
-                        className="flex h-[38px] w-[38px] items-center justify-center rounded-xl border border-[#E6DDD1] text-[#6B584C] hover:border-[#EBCACA] hover:bg-[#FDF2F2] hover:text-[#9B2C2C]"
+                        className="flex h-[38px] w-[38px] items-center justify-center rounded-xl border border-[#27272E] bg-[#0F0F12] text-[#A1A1AA] transition-colors hover:border-rose-500/40 hover:bg-rose-500/15 hover:text-rose-300"
                       >
                         <Trash2 className="h-4 w-4" />
                       </button>
@@ -279,19 +282,19 @@ export function TablesPage() {
       {/* Add / Edit Table Modal */}
       {modalOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#2C1C14]/50 p-4 backdrop-blur-[2px]"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
           role="dialog"
           aria-modal="true"
         >
-          <div className="w-full max-w-md rounded-2xl border border-[#E6DDD1] bg-white shadow-2xl">
-            <div className="flex items-center justify-between border-b border-[#E6DDD1] px-6 py-4">
-              <h2 className="font-display text-xl font-semibold text-[#2C1C14]">
+          <div className="w-full max-w-md rounded-2xl border border-[#27272E] bg-[#141417] shadow-2xl">
+            <div className="flex items-center justify-between border-b border-[#27272E] px-6 py-4">
+              <h2 className="font-display text-xl font-semibold text-[#F5F5F4]">
                 {editing ? 'Edit Table' : 'Add Table'}
               </h2>
               <button
                 type="button"
                 onClick={() => setModalOpen(false)}
-                className="rounded-lg p-1.5 text-[#6B584C] hover:bg-[#F3EDE3]"
+                className="rounded-lg p-1.5 text-[#A1A1AA] transition-colors hover:bg-[#1C1C21] hover:text-[#F5F5F4]"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -299,60 +302,60 @@ export function TablesPage() {
             <form onSubmit={handleSave} className="space-y-4 px-6 py-5">
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-sm font-medium text-[#2C1C14]">Table Code *</label>
+                  <label className="block text-sm font-medium text-[#F5F5F4]">Table Code *</label>
                   <input
                     type="text"
                     required
                     value={tableCode}
                     onChange={(e) => setTableCode(e.target.value)}
                     placeholder="01"
-                    className="mt-1 min-h-[42px] w-full rounded-xl border border-[#E6DDD1] bg-[#FAF7F2] px-3.5 font-mono text-sm focus:border-[#79523D] focus:bg-white focus:outline-none"
+                    className={`${inputClass} font-mono`}
                   />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-[#2C1C14]">Capacity</label>
+                  <label className="block text-sm font-medium text-[#F5F5F4]">Capacity</label>
                   <input
                     type="number"
                     min="1"
                     max="50"
                     value={capacity}
                     onChange={(e) => setCapacity(e.target.value)}
-                    className="mt-1 min-h-[42px] w-full rounded-xl border border-[#E6DDD1] bg-[#FAF7F2] px-3.5 text-sm tabular-nums focus:border-[#79523D] focus:bg-white focus:outline-none"
+                    className={`${inputClass} font-mono tabular-nums`}
                   />
                 </div>
               </div>
               <div>
-                <label className="block text-sm font-medium text-[#2C1C14]">Display Label *</label>
+                <label className="block text-sm font-medium text-[#F5F5F4]">Display Label *</label>
                 <input
                   type="text"
                   required
                   value={label}
                   onChange={(e) => setLabel(e.target.value)}
                   placeholder="Table 01"
-                  className="mt-1 min-h-[42px] w-full rounded-xl border border-[#E6DDD1] bg-[#FAF7F2] px-3.5 text-sm focus:border-[#79523D] focus:bg-white focus:outline-none"
+                  className={inputClass}
                 />
               </div>
-              <label className="flex items-center gap-2 text-sm text-[#2C1C14]">
+              <label className="flex cursor-pointer items-center gap-2 text-sm text-[#F5F5F4]">
                 <input
                   type="checkbox"
                   checked={isActive}
                   onChange={(e) => setIsActive(e.target.checked)}
-                  className="h-4 w-4 rounded border-[#C5A88E] text-[#79523D]"
+                  className="h-4 w-4 rounded border-[#35353E] bg-[#0F0F12] accent-[var(--accent)]"
                 />
                 Table active for QR ordering
               </label>
-              <div className="flex justify-end gap-2.5 border-t border-[#E6DDD1] pt-4">
+              <div className="flex justify-end gap-2.5 border-t border-[#27272E] pt-4">
                 <button
                   type="button"
                   onClick={() => setModalOpen(false)}
-                  className="min-h-[42px] rounded-xl border border-[#E6DDD1] bg-white px-4 text-sm font-medium text-[#2C1C14]"
+                  className="min-h-[42px] rounded-xl border border-[#27272E] bg-[#1C1C21] px-4 text-sm font-medium text-[#F5F5F4] transition-colors hover:bg-[#232329]"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={saving}
-                  className="min-h-[42px] rounded-xl bg-[#79523D] px-5 text-sm font-semibold text-white hover:bg-[#664432] disabled:opacity-60"
+                  className="bg-accent min-h-[42px] rounded-xl px-5 text-sm font-semibold transition-opacity hover:opacity-90 disabled:opacity-60"
                 >
                   {saving ? 'Saving...' : 'Save Table'}
                 </button>

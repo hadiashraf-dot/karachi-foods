@@ -2,11 +2,13 @@ import { useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { AlertCircle, ArrowLeft, Lock } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { useBranding } from '../../context/BrandingContext';
 import { SupabaseNotice } from '../../components/ui/SupabaseNotice';
 import { DEFAULT_RESTAURANT_SLUG } from '../../lib/format';
 
 export function LoginPage() {
   const { signIn, isStaff, isConfigured, loading } = useAuth();
+  const { branding } = useBranding();
   const navigate = useNavigate();
   const location = useLocation();
   const from = (location.state as { from?: string } | null)?.from || '/dashboard';
@@ -40,25 +42,41 @@ export function LoginPage() {
   };
 
   return (
-    <div className="flex min-h-screen flex-col justify-center bg-[#FAF7F2] px-4 py-12 sm:px-6">
+    <div className="flex min-h-screen flex-col justify-center bg-[#0B0B0D] px-4 py-12 text-[#F5F5F4] sm:px-6">
       <div className="mx-auto w-full max-w-md">
         <Link
           to={`/menu/${DEFAULT_RESTAURANT_SLUG}`}
-          className="inline-flex items-center gap-1.5 text-sm font-medium text-[#6B584C] hover:text-[#2C1C14]"
+          className="inline-flex items-center gap-1.5 text-sm font-medium text-[#A1A1AA] transition-colors hover:text-[#F5F5F4]"
         >
           <ArrowLeft className="h-4 w-4" />
-          Back to Karachi Foods Menu
+          Back to {branding.restaurantName} Menu
         </Link>
 
-        <div className="mt-6 rounded-3xl border border-[#E6DDD1] bg-white p-7 shadow-sm sm:p-8">
-          <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#F8F3EE] text-[#79523D]">
-            <Lock className="h-5 w-5" />
+        <div className="mt-6 rounded-3xl border border-[#27272E] bg-[#141417] p-7 shadow-2xl sm:p-8">
+          <div className="flex items-center gap-3.5">
+            {branding.logoUrl ? (
+              <img
+                src={branding.logoUrl}
+                alt={branding.restaurantName}
+                className="h-12 w-12 rounded-xl border border-[#27272E] bg-[#0F0F12] object-cover"
+              />
+            ) : (
+              <div className="flex h-12 w-12 items-center justify-center rounded-xl border border-[rgba(var(--accent-rgb),0.3)] bg-[rgba(var(--accent-rgb),0.12)] text-[var(--accent)]">
+                <Lock className="h-5 w-5" />
+              </div>
+            )}
+            <div className="min-w-0">
+              <p className="text-accent truncate text-xs font-semibold uppercase tracking-wider">
+                Staff Portal
+              </p>
+              <h1 className="truncate font-display text-xl font-semibold text-[#F5F5F4]">
+                {branding.restaurantName}
+              </h1>
+            </div>
           </div>
-          <h1 className="mt-4 font-display text-2xl font-semibold text-[#2C1C14]">
-            Staff Portal Login
-          </h1>
-          <p className="mt-1 text-sm text-[#6B584C]">
-            DineFlow Pakistan · Karachi Foods Management
+
+          <p className="mt-4 text-sm text-[#A1A1AA]">
+            Sign in with your authorized staff account to manage kitchen orders, menu, and settings.
           </p>
 
           {!isConfigured ? (
@@ -72,7 +90,7 @@ export function LoginPage() {
           ) : (
             <form onSubmit={handleSubmit} className="mt-6 space-y-4">
               <div>
-                <label htmlFor="login-email" className="block text-sm font-medium text-[#2C1C14]">
+                <label htmlFor="login-email" className="block text-sm font-medium text-[#F5F5F4]">
                   Email Address
                 </label>
                 <input
@@ -82,15 +100,15 @@ export function LoginPage() {
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="staff@karachifoods.pk"
-                  className="mt-1.5 min-h-[46px] w-full rounded-xl border border-[#E6DDD1] bg-[#FAF7F2] px-3.5 text-sm text-[#2C1C14] placeholder:text-[#8E7C70] focus:border-[#79523D] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#79523D]/15"
+                  placeholder="staff@restaurant.com"
+                  className="mt-1.5 min-h-[46px] w-full rounded-xl border border-[#27272E] bg-[#0F0F12] px-3.5 text-sm text-[#F5F5F4] placeholder:text-[#71717A] focus:border-[var(--accent)] focus:outline-none focus:ring-2 focus:ring-[rgba(var(--accent-rgb),0.2)]"
                 />
               </div>
 
               <div>
                 <label
                   htmlFor="login-password"
-                  className="block text-sm font-medium text-[#2C1C14]"
+                  className="block text-sm font-medium text-[#F5F5F4]"
                 >
                   Password
                 </label>
@@ -102,12 +120,12 @@ export function LoginPage() {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Enter your password"
-                  className="mt-1.5 min-h-[46px] w-full rounded-xl border border-[#E6DDD1] bg-[#FAF7F2] px-3.5 text-sm text-[#2C1C14] placeholder:text-[#8E7C70] focus:border-[#79523D] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#79523D]/15"
+                  className="mt-1.5 min-h-[46px] w-full rounded-xl border border-[#27272E] bg-[#0F0F12] px-3.5 text-sm text-[#F5F5F4] placeholder:text-[#71717A] focus:border-[var(--accent)] focus:outline-none focus:ring-2 focus:ring-[rgba(var(--accent-rgb),0.2)]"
                 />
               </div>
 
               {error && (
-                <div className="flex items-start gap-2 rounded-xl border border-[#EBCACA] bg-[#FDF2F2] p-3 text-sm text-[#9B2C2C]">
+                <div className="flex items-start gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-sm text-rose-200">
                   <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
                   <span>{error}</span>
                 </div>
@@ -116,7 +134,7 @@ export function LoginPage() {
               <button
                 type="submit"
                 disabled={submitting}
-                className="flex min-h-[48px] w-full items-center justify-center rounded-xl bg-[#79523D] px-5 py-3 text-sm font-semibold text-white transition-colors hover:bg-[#664432] disabled:opacity-60"
+                className="bg-accent flex min-h-[48px] w-full items-center justify-center rounded-xl px-5 py-3 text-sm font-semibold transition-opacity hover:opacity-90 disabled:opacity-60"
               >
                 {submitting ? 'Signing in...' : 'Sign In'}
               </button>
@@ -124,10 +142,10 @@ export function LoginPage() {
           )}
         </div>
 
-        <p className="mt-5 text-center text-xs text-[#6B584C]">
+        <p className="mt-5 text-center text-xs text-[#71717A]">
           Need setup help?{' '}
-          <Link to="/setup" className="font-medium text-[#79523D] hover:underline">
-            View installation & Supabase guide
+          <Link to="/setup" className="text-accent font-medium hover:underline">
+            View installation &amp; Supabase guide
           </Link>
         </p>
       </div>

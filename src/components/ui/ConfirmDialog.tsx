@@ -27,24 +27,24 @@ export function ConfirmDialog({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#2C1C14]/45 p-4 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
       aria-labelledby="confirm-dialog-title"
     >
-      <div className="w-full max-w-md rounded-2xl border border-[#E6DDD1] bg-white p-6 shadow-xl">
+      <div className="w-full max-w-md rounded-2xl border border-[#27272E] bg-[#141417] p-6 shadow-2xl shadow-black/60">
         <div className="flex items-start justify-between gap-4">
           <div className="flex items-start gap-3">
             {destructive && (
-              <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#FDF2F2] text-[#9B2C2C]">
+              <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-rose-500/15 text-rose-400">
                 <AlertTriangle className="h-5 w-5" />
               </div>
             )}
             <div>
-              <h3 id="confirm-dialog-title" className="font-display text-lg font-semibold text-[#2C1C14]">
+              <h3 id="confirm-dialog-title" className="font-display text-lg font-semibold text-[#F5F5F4]">
                 {title}
               </h3>
-              <p className="mt-1.5 text-sm leading-relaxed text-[#6B584C]">{description}</p>
+              <p className="mt-1.5 text-sm leading-relaxed text-[#A1A1AA]">{description}</p>
             </div>
           </div>
           <button
@@ -52,7 +52,7 @@ export function ConfirmDialog({
             onClick={onCancel}
             disabled={busy}
             aria-label="Close dialog"
-            className="rounded-lg p-1.5 text-[#6B584C] transition-colors hover:bg-[#F3EDE3] hover:text-[#2C1C14]"
+            className="rounded-lg p-1.5 text-[#A1A1AA] transition-colors hover:bg-[#1C1C21] hover:text-[#F5F5F4]"
           >
             <X className="h-4 w-4" />
           </button>
@@ -63,7 +63,7 @@ export function ConfirmDialog({
             type="button"
             onClick={onCancel}
             disabled={busy}
-            className="min-h-[42px] rounded-xl border border-[#E6DDD1] bg-white px-4 py-2 text-sm font-medium text-[#2C1C14] transition-colors hover:bg-[#F3EDE3] disabled:opacity-60 whitespace-nowrap"
+            className="min-h-[42px] rounded-xl border border-[#35353E] bg-[#1C1C21] px-4 py-2 text-sm font-medium text-[#F5F5F4] transition-colors hover:bg-[#222228] disabled:opacity-60 whitespace-nowrap"
           >
             {cancelLabel}
           </button>
@@ -71,10 +71,10 @@ export function ConfirmDialog({
             type="button"
             onClick={onConfirm}
             disabled={busy}
-            className={`min-h-[42px] rounded-xl px-5 py-2 text-sm font-medium text-white transition-colors disabled:opacity-60 whitespace-nowrap ${
+            className={`min-h-[42px] rounded-xl px-5 py-2 text-sm font-semibold transition-colors disabled:opacity-60 whitespace-nowrap ${
               destructive
-                ? 'bg-[#9B2C2C] hover:bg-[#7F1D1D]'
-                : 'bg-[#79523D] hover:bg-[#664432]'
+                ? 'bg-rose-600 text-white hover:bg-rose-500'
+                : 'bg-accent text-accent-ink'
             }`}
           >
             {busy ? 'Working...' : confirmLabel}

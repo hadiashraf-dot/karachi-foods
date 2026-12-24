@@ -24,6 +24,8 @@ export interface RestaurantSettings {
   id: string;
   restaurant_id: string;
   restaurant_name: string;
+  tagline?: string | null;
+  accent_color?: string | null;
   logo_url: string | null;
   address: string;
   phone: string;
@@ -35,7 +37,13 @@ export interface RestaurantSettings {
   is_accepting_orders: boolean;
   dine_in_enabled: boolean;
   takeaway_enabled: boolean;
+  require_table_pin?: boolean;
   updated_at?: string;
+}
+
+export interface TablePinConfig {
+  require_table_pin: boolean;
+  pin_code: string | null;
 }
 
 export interface Category {
@@ -208,4 +216,84 @@ export interface DashboardStats {
   today_revenue: number;
   pending_orders: number;
   completed_orders: number;
+}
+
+export type WhatsAppTemplateCategory =
+  | 'thank_you'
+  | 'new_item'
+  | 'promo'
+  | 'discount'
+  | 'greeting'
+  | 'custom';
+
+export type CampaignChannel = 'click_to_chat' | 'cloud_api';
+
+export type CampaignRecipientStatus =
+  | 'queued'
+  | 'opened_in_whatsapp'
+  | 'api_submitted'
+  | 'delivered'
+  | 'failed'
+  | 'skipped_opt_out';
+
+export interface CustomerRecord {
+  id: string;
+  restaurant_id: string;
+  phone_normalized: string;
+  phone_display: string;
+  full_name: string | null;
+  first_order_at: string;
+  last_order_at: string;
+  total_orders: number;
+  total_spent: number;
+  last_order_id: string | null;
+  last_order_number: string | null;
+  last_order_summary: string | null;
+  marketing_opt_in: boolean;
+  marketing_opt_in_at: string | null;
+  marketing_opt_out_at: string | null;
+  notes: string | null;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface WhatsAppTemplate {
+  id: string;
+  restaurant_id: string;
+  title: string;
+  category: WhatsAppTemplateCategory;
+  body: string;
+  is_transactional: boolean;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface MarketingCampaign {
+  id: string;
+  restaurant_id: string;
+  name: string;
+  channel: CampaignChannel;
+  message_body: string;
+  template_id: string | null;
+  total_recipients: number;
+  opened_count: number;
+  submitted_count: number;
+  delivered_count: number;
+  failed_count: number;
+  created_by: string | null;
+  created_at: string;
+}
+
+export interface MarketingCampaignRecipient {
+  id: string;
+  campaign_id: string;
+  restaurant_id: string;
+  customer_id: string;
+  phone_normalized: string;
+  rendered_message: string;
+  status: CampaignRecipientStatus;
+  error_message: string | null;
+  opened_at: string | null;
+  created_at: string;
+  updated_at: string;
 }

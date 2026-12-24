@@ -10,6 +10,7 @@ import type {
   RestaurantTable,
   StaffOrder,
   StaffProfile,
+  TablePinConfig,
 } from '../types/database';
 
 export async function signInStaff(email: string, password: string): Promise<StaffProfile> {
@@ -338,5 +339,58 @@ export async function updateRestaurantSettings(
     ...(data as RestaurantSettings),
     tax_percent: Number((data as RestaurantSettings).tax_percent) || 0,
     service_charge_percent: Number((data as RestaurantSettings).service_charge_percent) || 0,
+  };
+}
+
+// ---------------- TABLE VERIFICATION PIN ----------------
+export async function fetchTablePin(restaurantId: string): Promise<{
+  supported: boolean;
+  config: TablePinConfig;
+}> {
+  const sb = requireSupabase();
+  const { data, error } = await sb.rpc('get_table_pin', {
+    p_restaurant_id: restaurantId,
+  });
+
+  if (error) {
+    if (error.code === 'PGRST202' || /could not find the function/i.test(error.message)) {
+      return {
+        supported: false,
+        config: { require_table_pin: false, pin_code: null },
+      };
+    }
+    throw new Error(error.message);
+  }
+
+  const raw = (data || {}) as { require_table_pin?: boolean; pin_code?: string | null };
+  return {
+    supported: true,
+    config: {
+      require_table_pin: Boolean(raw.require_table_pin),
+      pin_code: raw.pin_code || null,
+    },
+  };
+}
+
+export async function saveTablePin(
+  restaurantId: string,
+  requirePin: boolean,
+  pinCode: string | null
+): Promise<TablePinConfig> {
+  const sb = requireSupabase();
+  const { data, error } = await sb.rpc('set_table_pin', {
+    p_restaurant_id: restaurantId,
+    p_require: requirePin,
+    p_pin: pinCode ? pinCode.trim() : null,
+  });
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  const raw = (data || {}) as { require_table_pin?: boolean; pin_code?: string | null };
+  return {
+    require_table_pin: Boolean(raw.require_table_pin),
+    pin_code: raw.pin_code || null,
   };
 }

@@ -187,18 +187,18 @@ export function CategoriesPage() {
   };
 
   const inputClass =
-    'mt-1.5 min-h-[42px] w-full rounded-xl border border-[#27272E] bg-[#0F0F12] px-3.5 text-sm text-[#F5F5F4] placeholder:text-[#71717A] focus:border-[var(--accent)] focus:outline-none';
+    'ring-accent mt-1.5 min-h-[42px] w-full rounded-xl border border-[#2D2A2E] bg-[#111112] px-3.5 text-sm text-[#F5F0E8] placeholder:text-[#7D7672] focus:outline-none';
 
   return (
     <StaffLayout
       title="Categories"
-      subtitle="Organize your menu sections and control display order"
+      subtitle="Organize your menu chapters and control display order"
       actions={
         isAdmin ? (
           <button
             type="button"
             onClick={openCreate}
-            className="bg-accent inline-flex min-h-[42px] items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-semibold transition-opacity hover:opacity-90 whitespace-nowrap"
+            className="bg-accent inline-flex min-h-[42px] items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-semibold text-accent-ink transition-colors whitespace-nowrap"
           >
             <Plus className="h-4 w-4" />
             Add Category
@@ -207,7 +207,7 @@ export function CategoriesPage() {
       }
     >
       {error && (
-        <div className="mb-5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-200">
+        <div className="mb-5 rounded-xl border border-rose-500/35 bg-rose-500/10 px-4 py-3 text-sm text-rose-200">
           {error}
         </div>
       )}
@@ -215,38 +215,38 @@ export function CategoriesPage() {
       {loading ? (
         <TableRowsSkeleton rows={6} />
       ) : categories.length === 0 ? (
-        <div className="rounded-2xl border border-[#27272E] bg-[#141417] p-10 text-center">
-          <h2 className="font-display text-lg font-semibold text-[#F5F5F4]">No categories yet</h2>
-          <p className="mt-1 text-sm text-[#A1A1AA]">
+        <div className="rounded-2xl border border-[#2D2A2E] bg-[#1C1B1D] p-10 text-center">
+          <h2 className="font-display text-lg font-semibold text-[#F5F0E8]">No categories yet</h2>
+          <p className="mt-1 text-sm text-[#AAA4A0]">
             Create menu categories such as BBQ &amp; Tikka, Karahi, Rice, Naan &amp; Roti, Drinks, and Desserts.
           </p>
         </div>
       ) : (
-        <div className="divide-y divide-[#27272E] overflow-hidden rounded-2xl border border-[#27272E] bg-[#141417]">
+        <div className="divide-y divide-[#2D2A2E] overflow-hidden rounded-2xl border border-[#2D2A2E] bg-[#1C1B1D]">
           {categories.map((cat, idx) => {
             const count = itemCountByCat.get(cat.id) || 0;
             return (
               <div
                 key={cat.id}
-                className="flex flex-col gap-3 px-5 py-4 transition-colors hover:bg-[#1C1C21]/50 sm:flex-row sm:items-center sm:justify-between"
+                className="flex flex-col gap-3 px-5 py-4 transition-colors hover:bg-[#242225]/60 sm:flex-row sm:items-center sm:justify-between"
               >
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-baseline gap-2.5">
-                    <span className="font-mono text-xs text-[#71717A] tabular-nums">
-                      #{cat.display_order}
+                    <span className="font-mono text-xs text-copper tabular-nums">
+                      {String(cat.display_order).padStart(2, '0')}
                     </span>
-                    <h3 className="font-display text-lg font-semibold text-[#F5F5F4]">
+                    <h3 className="font-display text-lg font-semibold text-[#F5F0E8]">
                       {cat.name}
                     </h3>
                     <span
-                      className={`text-xs font-medium ${
-                        cat.is_active ? 'text-emerald-400' : 'text-[#71717A]'
+                      className={`text-xs font-semibold ${
+                        cat.is_active ? 'text-emerald-400' : 'text-[#7D7672]'
                       }`}
                     >
                       {cat.is_active ? 'Active' : 'Hidden'}
                     </span>
                   </div>
-                  <p className="mt-0.5 text-xs text-[#A1A1AA]">
+                  <p className="mt-0.5 text-xs text-[#AAA4A0]">
                     {count} item{count === 1 ? '' : 's'}
                     {cat.description ? ` · ${cat.description}` : ''}
                   </p>
@@ -259,7 +259,7 @@ export function CategoriesPage() {
                       disabled={idx === 0}
                       onClick={() => void handleReorder(idx, -1)}
                       aria-label={`Move ${cat.name} up`}
-                      className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#27272E] bg-[#0F0F12] text-[#A1A1AA] transition-colors hover:border-[#35353E] hover:text-[#F5F5F4] disabled:opacity-40"
+                      className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#2D2A2E] bg-[#161517] text-[#AAA4A0] transition-colors hover:border-[#3F393D] hover:text-[#F5F0E8] disabled:opacity-40"
                     >
                       <ArrowUp className="h-4 w-4" />
                     </button>
@@ -268,7 +268,7 @@ export function CategoriesPage() {
                       disabled={idx === categories.length - 1}
                       onClick={() => void handleReorder(idx, 1)}
                       aria-label={`Move ${cat.name} down`}
-                      className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#27272E] bg-[#0F0F12] text-[#A1A1AA] transition-colors hover:border-[#35353E] hover:text-[#F5F5F4] disabled:opacity-40"
+                      className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#2D2A2E] bg-[#161517] text-[#AAA4A0] transition-colors hover:border-[#3F393D] hover:text-[#F5F0E8] disabled:opacity-40"
                     >
                       <ArrowDown className="h-4 w-4" />
                     </button>
@@ -276,7 +276,7 @@ export function CategoriesPage() {
                       type="button"
                       onClick={() => openEdit(cat)}
                       aria-label={`Edit ${cat.name}`}
-                      className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#27272E] bg-[#0F0F12] text-[#A1A1AA] transition-colors hover:border-[#35353E] hover:text-[#F5F5F4]"
+                      className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#2D2A2E] bg-[#161517] text-[#AAA4A0] transition-colors hover:border-[#3F393D] hover:text-[#F5F0E8]"
                     >
                       <Pencil className="h-4 w-4" />
                     </button>
@@ -284,7 +284,7 @@ export function CategoriesPage() {
                       type="button"
                       onClick={() => handleOpenDelete(cat)}
                       aria-label={`Delete ${cat.name}`}
-                      className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#27272E] bg-[#0F0F12] text-[#A1A1AA] transition-colors hover:border-rose-500/40 hover:bg-rose-500/15 hover:text-rose-300"
+                      className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#2D2A2E] bg-[#161517] text-[#AAA4A0] transition-colors hover:border-rose-500/40 hover:bg-rose-500/15 hover:text-rose-300"
                     >
                       <Trash2 className="h-4 w-4" />
                     </button>
@@ -299,26 +299,26 @@ export function CategoriesPage() {
       {/* Add/Edit Modal */}
       {modalOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
           role="dialog"
           aria-modal="true"
         >
-          <div className="w-full max-w-md rounded-2xl border border-[#27272E] bg-[#141417] shadow-2xl">
-            <div className="flex items-center justify-between border-b border-[#27272E] px-6 py-4">
-              <h2 className="font-display text-xl font-semibold text-[#F5F5F4]">
+          <div className="w-full max-w-md rounded-2xl border border-[#2D2A2E] bg-[#1C1B1D] shadow-2xl">
+            <div className="flex items-center justify-between border-b border-[#2D2A2E] px-6 py-4">
+              <h2 className="font-display text-xl font-semibold text-[#F5F0E8]">
                 {editing ? 'Edit Category' : 'Add Category'}
               </h2>
               <button
                 type="button"
                 onClick={() => setModalOpen(false)}
-                className="rounded-lg p-1.5 text-[#A1A1AA] transition-colors hover:bg-[#1C1C21] hover:text-[#F5F5F4]"
+                className="rounded-lg p-1.5 text-[#AAA4A0] transition-colors hover:bg-[#242225] hover:text-[#F5F0E8]"
               >
                 <X className="h-5 w-5" />
               </button>
             </div>
             <form onSubmit={handleSave} className="space-y-4 px-6 py-5">
               <div>
-                <label className="block text-sm font-medium text-[#F5F5F4]">Category Name *</label>
+                <label className="block text-sm font-medium text-[#F5F0E8]">Category Name *</label>
                 <input
                   type="text"
                   required
@@ -328,7 +328,7 @@ export function CategoriesPage() {
                 />
               </div>
               <div>
-                <label className="block text-sm font-medium text-[#F5F5F4]">Description</label>
+                <label className="block text-sm font-medium text-[#F5F0E8]">Description</label>
                 <input
                   type="text"
                   value={description}
@@ -337,17 +337,17 @@ export function CategoriesPage() {
                 />
               </div>
               <div>
-                <label className="block text-sm font-medium text-[#F5F5F4]">Image (optional)</label>
+                <label className="block text-sm font-medium text-[#F5F0E8]">Image (optional)</label>
                 <div className="mt-1.5 flex gap-2">
                   <input
                     type="url"
                     value={imageUrl}
                     onChange={(e) => setImageUrl(e.target.value)}
                     placeholder="https://..."
-                    className="min-h-[42px] flex-1 rounded-xl border border-[#27272E] bg-[#0F0F12] px-3.5 text-sm text-[#F5F5F4] placeholder:text-[#71717A] focus:border-[var(--accent)] focus:outline-none"
+                    className="ring-accent min-h-[42px] flex-1 rounded-xl border border-[#2D2A2E] bg-[#111112] px-3.5 text-sm text-[#F5F0E8] placeholder:text-[#7D7672] focus:outline-none"
                   />
-                  <label className="inline-flex min-h-[42px] cursor-pointer items-center gap-1.5 rounded-xl border border-[#27272E] bg-[#1C1C21] px-3 text-xs font-medium text-[#F5F5F4] transition-colors hover:bg-[#232329]">
-                    <Upload className="text-accent h-4 w-4" />
+                  <label className="inline-flex min-h-[42px] cursor-pointer items-center gap-1.5 rounded-xl border border-[#3F393D] bg-[#242225] px-3 text-xs font-medium text-[#F5F0E8] transition-colors hover:bg-[#2C292D]">
+                    <Upload className="h-4 w-4 text-copper" />
                     <span>{uploading ? '...' : 'Upload'}</span>
                     <input
                       type="file"
@@ -361,36 +361,36 @@ export function CategoriesPage() {
               </div>
               <div className="flex items-center justify-between gap-4">
                 <div>
-                  <label className="block text-sm font-medium text-[#F5F5F4]">Display Order</label>
+                  <label className="block text-sm font-medium text-[#F5F0E8]">Display Order</label>
                   <input
                     type="number"
                     value={displayOrder}
                     onChange={(e) => setDisplayOrder(e.target.value)}
-                    className="mt-1.5 min-h-[42px] w-24 rounded-xl border border-[#27272E] bg-[#0F0F12] px-3 font-mono text-sm text-[#F5F5F4] tabular-nums focus:border-[var(--accent)] focus:outline-none"
+                    className="ring-accent mt-1.5 min-h-[42px] w-24 rounded-xl border border-[#2D2A2E] bg-[#111112] px-3 font-mono text-sm text-[#F5F0E8] tabular-nums focus:outline-none"
                   />
                 </div>
-                <label className="mt-5 flex cursor-pointer items-center gap-2 text-sm text-[#F5F5F4]">
+                <label className="mt-5 flex cursor-pointer items-center gap-2 text-sm text-[#F5F0E8]">
                   <input
                     type="checkbox"
                     checked={isActive}
                     onChange={(e) => setIsActive(e.target.checked)}
-                    className="h-4 w-4 rounded border-[#35353E] bg-[#0F0F12] accent-[var(--accent)]"
+                    className="h-4 w-4 rounded border-[#3F393D] bg-[#111112] accent-[var(--accent)]"
                   />
                   Visible on menu
                 </label>
               </div>
-              <div className="flex justify-end gap-2.5 border-t border-[#27272E] pt-4">
+              <div className="flex justify-end gap-2.5 border-t border-[#2D2A2E] pt-4">
                 <button
                   type="button"
                   onClick={() => setModalOpen(false)}
-                  className="min-h-[42px] rounded-xl border border-[#27272E] bg-[#1C1C21] px-4 text-sm font-medium text-[#F5F5F4] transition-colors hover:bg-[#232329]"
+                  className="min-h-[42px] rounded-xl border border-[#3F393D] bg-[#242225] px-4 text-sm font-medium text-[#F5F0E8] transition-colors hover:bg-[#2C292D]"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={saving || uploading}
-                  className="bg-accent min-h-[42px] rounded-xl px-5 text-sm font-semibold transition-opacity hover:opacity-90 disabled:opacity-60"
+                  className="bg-accent min-h-[42px] rounded-xl px-5 text-sm font-semibold text-accent-ink transition-colors disabled:opacity-60"
                 >
                   {saving ? 'Saving...' : 'Save Category'}
                 </button>
@@ -403,19 +403,19 @@ export function CategoriesPage() {
       {/* Safe Delete Dialog with Reassignment */}
       {deleteTarget && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
           role="dialog"
           aria-modal="true"
         >
-          <div className="w-full max-w-md rounded-2xl border border-[#27272E] bg-[#141417] p-6 shadow-2xl">
-            <h3 className="font-display text-lg font-semibold text-[#F5F5F4]">
+          <div className="w-full max-w-md rounded-2xl border border-[#2D2A2E] bg-[#1C1B1D] p-6 shadow-2xl">
+            <h3 className="font-display text-lg font-semibold text-[#F5F0E8]">
               Delete “{deleteTarget.name}”?
             </h3>
             {(itemCountByCat.get(deleteTarget.id) || 0) > 0 ? (
               <div className="mt-3 space-y-3">
-                <p className="text-sm text-[#A1A1AA]">
+                <p className="text-sm text-[#AAA4A0]">
                   This category contains{' '}
-                  <strong className="text-[#F5F5F4]">
+                  <strong className="text-[#F5F0E8]">
                     {itemCountByCat.get(deleteTarget.id)} menu item(s)
                   </strong>
                   . Choose another category to reassign them safely before deletion.
@@ -424,12 +424,12 @@ export function CategoriesPage() {
                   <select
                     value={reassignId}
                     onChange={(e) => setReassignId(e.target.value)}
-                    className="min-h-[44px] w-full rounded-xl border border-[#27272E] bg-[#0F0F12] px-3 text-sm text-[#F5F5F4] focus:border-[var(--accent)] focus:outline-none"
+                    className="ring-accent min-h-[44px] w-full rounded-xl border border-[#2D2A2E] bg-[#111112] px-3 text-sm text-[#F5F0E8] focus:outline-none"
                   >
                     {categories
                       .filter((c) => c.id !== deleteTarget.id)
                       .map((c) => (
-                        <option key={c.id} value={c.id} className="bg-[#141417] text-[#F5F5F4]">
+                        <option key={c.id} value={c.id} className="bg-[#1C1B1D] text-[#F5F0E8]">
                           Move items to: {c.name}
                         </option>
                       ))}
@@ -441,7 +441,7 @@ export function CategoriesPage() {
                 )}
               </div>
             ) : (
-              <p className="mt-2 text-sm text-[#A1A1AA]">
+              <p className="mt-2 text-sm text-[#AAA4A0]">
                 This category is empty and can be safely removed.
               </p>
             )}
@@ -451,7 +451,7 @@ export function CategoriesPage() {
                 type="button"
                 onClick={() => setDeleteTarget(null)}
                 disabled={deleting}
-                className="min-h-[42px] rounded-xl border border-[#27272E] bg-[#1C1C21] px-4 text-sm font-medium text-[#F5F5F4] transition-colors hover:bg-[#232329]"
+                className="min-h-[42px] rounded-xl border border-[#3F393D] bg-[#242225] px-4 text-sm font-medium text-[#F5F0E8] transition-colors hover:bg-[#2C292D]"
               >
                 Cancel
               </button>

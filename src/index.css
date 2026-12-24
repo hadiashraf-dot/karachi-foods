@@ -2,46 +2,74 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --font-display: "Manrope", system-ui, -apple-system, sans-serif;
-  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-display: "Playfair Display", Georgia, "Times New Roman", serif;
+  --font-sans: "Manrope", system-ui, -apple-system, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
 
-  --color-canvas: #0B0B0D;
-  --color-surface: #141417;
-  --color-surface-elevated: #1C1C21;
-  --color-surface-hover: #222228;
-  --color-line: #27272E;
-  --color-line-strong: #35353E;
-  --color-ink: #F5F5F4;
-  --color-ink-muted: #A1A1AA;
-  --color-ink-subtle: #71717A;
+  /* Centralized Midnight Luxury Tokens */
+  --color-canvas: #111112;
+  --color-surface: #1C1B1D;
+  --color-surface-elevated: #242225;
+  --color-surface-hover: #2C292D;
+  --color-line: #2D2A2E;
+  --color-line-strong: #3F393D;
+  --color-ink: #F5F0E8;
+  --color-ink-muted: #AAA4A0;
+  --color-ink-subtle: #7D7672;
+  --color-burgundy: #7A263A;
+  --color-burgundy-hover: #922F47;
+  --color-copper: #C58B68;
+  --color-copper-hover: #D49C7A;
 }
 
 :root {
-  --accent: #D4A24C;
-  --accent-hover: #E0B463;
-  --accent-rgb: 212, 162, 76;
-  --accent-ink: #0B0B0D;
+  --canvas: #111112;
+  --surface: #1C1B1D;
+  --surface-elevated: #242225;
+  --line: #2D2A2E;
+  --line-strong: #3F393D;
+  --ink: #F5F0E8;
+  --ink-muted: #AAA4A0;
+  --ink-subtle: #7D7672;
+
+  /* Primary Accent — Rich Burgundy (connected to Settings) */
+  --accent: #7A263A;
+  --accent-hover: #922F47;
+  --accent-rgb: 122, 38, 58;
+  --accent-ink: #F5F0E8;
+
+  /* Secondary Accent — Muted Copper */
+  --copper: #C58B68;
+  --copper-hover: #D49C7A;
+  --copper-rgb: 197, 139, 104;
+
   color-scheme: dark;
 }
 
 @layer base {
   html {
     font-family: var(--font-sans);
-    background-color: #0B0B0D;
-    color: #F5F5F4;
+    background-color: var(--canvas);
+    color: var(--ink);
     -webkit-tap-highlight-color: transparent;
+    scroll-behavior: smooth;
   }
 
   body {
     overflow-x: hidden;
-    background-color: #0B0B0D;
-    color: #F5F5F4;
+    background-color: var(--canvas);
+    color: var(--ink);
+    /* Subtle midnight linen grain without loud gradients */
+    background-image:
+      radial-gradient(circle at 18% 0%, rgba(122, 38, 58, 0.08), transparent 42%),
+      radial-gradient(circle at 86% 12%, rgba(197, 139, 104, 0.05), transparent 36%);
+    background-attachment: fixed;
   }
 
-  h1, h2, h3 {
+  h1, h2, h3, .font-display {
     font-family: var(--font-display);
     text-wrap: balance;
+    letter-spacing: -0.01em;
   }
 
   input, select, textarea {
@@ -53,19 +81,24 @@
   font-family: var(--font-display);
 }
 
+.font-sans-ui {
+  font-family: var(--font-sans);
+}
+
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
 
-/* Dynamic brand accent helpers connected to Settings */
+/* Primary Accent Helpers — Rich Burgundy */
 .bg-accent {
   background-color: var(--accent);
+  color: var(--accent-ink);
 }
 .bg-accent:hover:not(:disabled) {
   background-color: var(--accent-hover);
 }
 .bg-accent-soft {
-  background-color: rgba(var(--accent-rgb), 0.12);
+  background-color: rgba(var(--accent-rgb), 0.16);
 }
 .text-accent {
   color: var(--accent);
@@ -77,11 +110,45 @@
   border-color: var(--accent);
 }
 .border-accent-soft {
-  border-color: rgba(var(--accent-rgb), 0.35);
+  border-color: rgba(var(--accent-rgb), 0.42);
 }
+
+/* Secondary Accent Helpers — Muted Copper */
+.text-copper {
+  color: var(--copper);
+}
+.text-copper:hover {
+  color: var(--copper-hover);
+}
+.bg-copper {
+  background-color: var(--copper);
+  color: #111112;
+}
+.bg-copper-soft {
+  background-color: rgba(var(--copper-rgb), 0.14);
+}
+.border-copper {
+  border-color: var(--copper);
+}
+.border-copper-soft {
+  border-color: rgba(var(--copper-rgb), 0.36);
+}
+
 .ring-accent:focus {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 2px rgba(var(--accent-rgb), 0.22);
+  border-color: var(--copper);
+  box-shadow: 0 0 0 2px rgba(var(--copper-rgb), 0.22);
+}
+
+/* Subtle architectural divider texture */
+.midnight-rule {
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(197, 139, 104, 0.35) 35%,
+    rgba(122, 38, 58, 0.45) 65%,
+    transparent
+  );
 }
 
 /* Hide scrollbars on horizontal mobile strips while keeping smooth scroll */
@@ -102,11 +169,11 @@
   background: transparent;
 }
 .kds-scroll::-webkit-scrollbar-thumb {
-  background: #27272E;
+  background: #2D2A2E;
   border-radius: 9999px;
 }
 .kds-scroll::-webkit-scrollbar-thumb:hover {
-  background: #35353E;
+  background: #3F393D;
 }
 
 /* Smooth compositor-only cart bump on item add */
@@ -133,7 +200,8 @@
   }
   body {
     background: #FFFFFF !important;
-    color: #111111 !important;
+    background-image: none !important;
+    color: #111112 !important;
   }
   .no-print {
     display: none !important;
@@ -143,7 +211,7 @@
   }
   .print-card {
     background: #FFFFFF !important;
-    color: #111111 !important;
+    color: #111112 !important;
     border-color: #D4D4D8 !important;
     box-shadow: none !important;
   }

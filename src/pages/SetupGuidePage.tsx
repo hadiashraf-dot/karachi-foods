@@ -71,34 +71,37 @@ export function SetupGuidePage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#0B0B0D] px-4 py-8 text-[#F5F5F4] sm:px-6 sm:py-12">
+    <div className="min-h-screen bg-[#111112] px-4 py-8 text-[#F5F0E8] sm:px-6 sm:py-12">
       <div className="mx-auto max-w-3xl">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <Link
             to={`/menu/${DEFAULT_RESTAURANT_SLUG}`}
-            className="inline-flex items-center gap-1.5 text-sm font-medium text-[#A1A1AA] transition-colors hover:text-[#F5F5F4]"
+            className="inline-flex items-center gap-1.5 text-sm font-medium text-[#AAA4A0] transition-colors hover:text-[#F5F0E8]"
           >
-            <ArrowLeft className="h-4 w-4" />
+            <ArrowLeft className="h-4 w-4 text-copper" />
             Back to {branding.restaurantName} Menu
           </Link>
           <Link
             to="/login"
-            className="text-accent text-sm font-medium hover:underline"
+            className="text-sm font-semibold text-copper hover:underline"
           >
             Staff Login
           </Link>
         </div>
 
-        <h1 className="mt-5 font-display text-3xl font-semibold text-[#F5F5F4]">
+        <p className="mt-6 text-[11px] font-semibold uppercase tracking-[0.18em] text-copper">
+          Technical Reference
+        </p>
+        <h1 className="mt-1 font-display text-3xl font-semibold text-[#F5F0E8]">
           Supabase Setup &amp; Migration Guide
         </h1>
-        <p className="mt-2 text-sm leading-relaxed text-[#A1A1AA]">
+        <p className="mt-2 text-sm leading-relaxed text-[#AAA4A0]">
           {branding.restaurantName} connects directly to live Supabase PostgreSQL, Auth, Realtime, and Storage. Run the idempotent scripts below in order without losing existing data.
         </p>
 
         {/* Live Status Checklist */}
-        <section className="mt-6 rounded-2xl border border-[#27272E] bg-[#141417] p-5 sm:p-6">
-          <h2 className="font-display text-lg font-semibold text-[#F5F5F4]">
+        <section className="mt-6 rounded-2xl border border-[#2D2A2E] bg-[#1C1B1D] p-5 sm:p-6">
+          <h2 className="font-display text-lg font-semibold text-[#F5F0E8]">
             Environment Check
           </h2>
           <ul className="mt-4 space-y-2.5 text-sm">
@@ -106,9 +109,9 @@ export function SetupGuidePage() {
               {isSupabaseConfigured ? (
                 <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
               ) : (
-                <Circle className="h-4 w-4 shrink-0 text-[#71717A]" />
+                <Circle className="h-4 w-4 shrink-0 text-[#7D7672]" />
               )}
-              <span className="text-[#F5F5F4]">
+              <span className="text-[#F5F0E8]">
                 Supabase credentials ({isSupabaseConfigured ? 'Detected' : 'Missing VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY'})
               </span>
             </li>
@@ -116,9 +119,9 @@ export function SetupGuidePage() {
               {hasPublicOrigin ? (
                 <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
               ) : (
-                <Circle className="h-4 w-4 shrink-0 text-[#71717A]" />
+                <Circle className="h-4 w-4 shrink-0 text-[#7D7672]" />
               )}
-              <span className="text-[#F5F5F4]">
+              <span className="text-[#F5F0E8]">
                 Public QR code URL ({hasPublicOrigin ? appOrigin : 'Set VITE_APP_URL before printing table QR codes'})
               </span>
             </li>
@@ -126,9 +129,9 @@ export function SetupGuidePage() {
               {hasTurnstile ? (
                 <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
               ) : (
-                <Circle className="h-4 w-4 shrink-0 text-[#71717A]" />
+                <Circle className="h-4 w-4 shrink-0 text-[#7D7672]" />
               )}
-              <span className="text-[#F5F5F4]">
+              <span className="text-[#F5F0E8]">
                 Cloudflare Turnstile widget ({hasTurnstile ? 'Configured (VITE_TURNSTILE_SITE_KEY)' : 'Optional — not configured'})
               </span>
             </li>
@@ -137,34 +140,34 @@ export function SetupGuidePage() {
 
         {/* Steps */}
         <div className="mt-6 space-y-5">
-          <section className="rounded-2xl border border-[#27272E] bg-[#141417] p-5 sm:p-6">
+          <section className="rounded-2xl border border-[#2D2A2E] bg-[#1C1B1D] p-5 sm:p-6">
             <div className="flex items-center gap-2">
-              <ShieldCheck className="text-accent h-5 w-5" />
-              <h2 className="font-display text-lg font-semibold text-[#F5F5F4]">
+              <ShieldCheck className="h-5 w-5 text-copper" />
+              <h2 className="font-display text-lg font-semibold text-[#F5F0E8]">
                 1. Upgrade Existing Database (Safe Incremental Migrations)
               </h2>
             </div>
-            <p className="mt-1.5 text-sm leading-relaxed text-[#A1A1AA]">
-              If your live database already has tables and orders, open <strong className="text-[#F5F5F4]">Supabase Dashboard &rarr; SQL Editor &rarr; New query</strong> and run these three idempotent, non-destructive migrations in order:
+            <p className="mt-1.5 text-sm leading-relaxed text-[#AAA4A0]">
+              If your live database already has tables and orders, open <strong className="text-[#F5F0E8]">Supabase Dashboard &rarr; SQL Editor &rarr; New query</strong> and run these three idempotent, non-destructive migrations in order:
             </p>
             <div className="mt-4 space-y-3">
               {MIGRATIONS.map((m, idx) => (
                 <div
                   key={m.id}
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#27272E] bg-[#0F0F12] px-4 py-3"
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#2D2A2E] bg-[#161517] px-4 py-3"
                 >
                   <div className="min-w-0 flex-1">
-                    <p className="truncate font-mono text-xs font-semibold text-[#F5F5F4]">
+                    <p className="truncate font-mono text-xs font-semibold text-[#F5F0E8]">
                       {idx + 1}) {m.filename}
                     </p>
-                    <p className="mt-0.5 text-xs leading-relaxed text-[#A1A1AA]">
+                    <p className="mt-0.5 text-xs leading-relaxed text-[#AAA4A0]">
                       {m.description}
                     </p>
                   </div>
                   <button
                     type="button"
                     onClick={() => void copyText(m.sql, m.filename.split('/').pop() || 'Migration')}
-                    className="bg-accent inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-lg px-3.5 text-xs font-semibold transition-opacity hover:opacity-90"
+                    className="bg-accent inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-lg px-3.5 text-xs font-semibold text-accent-ink transition-colors"
                   >
                     <Copy className="h-3.5 w-3.5" />
                     Copy SQL
@@ -174,108 +177,108 @@ export function SetupGuidePage() {
             </div>
           </section>
 
-          <section className="rounded-2xl border border-[#27272E] bg-[#141417] p-5 sm:p-6">
-            <h2 className="font-display text-lg font-semibold text-[#F5F5F4]">
+          <section className="rounded-2xl border border-[#2D2A2E] bg-[#1C1B1D] p-5 sm:p-6">
+            <h2 className="font-display text-lg font-semibold text-[#F5F0E8]">
               2. Fresh Installation Only (Schema &amp; Seed)
             </h2>
-            <p className="mt-1.5 text-sm leading-relaxed text-[#A1A1AA]">
+            <p className="mt-1.5 text-sm leading-relaxed text-[#AAA4A0]">
               For a brand-new empty Supabase project only, run these two scripts first before applying the migrations above:
             </p>
             <div className="mt-4 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#27272E] bg-[#0F0F12] px-4 py-3">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#2D2A2E] bg-[#161517] px-4 py-3">
                 <div>
-                  <p className="font-mono text-xs font-semibold text-[#F5F5F4]">
+                  <p className="font-mono text-xs font-semibold text-[#F5F0E8]">
                     1) supabase/schema.sql
                   </p>
-                  <p className="mt-0.5 text-xs text-[#A1A1AA]">
+                  <p className="mt-0.5 text-xs text-[#AAA4A0]">
                     Creates base tables, RLS policies, RPC functions, Storage bucket, and Realtime.
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => void copyText(schemaSql, 'schema.sql')}
-                  className="inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-lg border border-[#27272E] bg-[#1C1C21] px-3.5 text-xs font-medium text-[#F5F5F4] transition-colors hover:bg-[#232329]"
+                  className="inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-lg border border-[#3F393D] bg-[#242225] px-3.5 text-xs font-medium text-[#F5F0E8] transition-colors hover:bg-[#2C292D]"
                 >
-                  <Copy className="h-3.5 w-3.5" />
+                  <Copy className="h-3.5 w-3.5 text-copper" />
                   Copy schema.sql
                 </button>
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#27272E] bg-[#0F0F12] px-4 py-3">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#2D2A2E] bg-[#161517] px-4 py-3">
                 <div>
-                  <p className="font-mono text-xs font-semibold text-[#F5F5F4]">
+                  <p className="font-mono text-xs font-semibold text-[#F5F0E8]">
                     2) supabase/seed.sql
                   </p>
-                  <p className="mt-0.5 text-xs text-[#A1A1AA]">
+                  <p className="mt-0.5 text-xs text-[#AAA4A0]">
                     Seeds starter settings, 6 categories, Tables 01–10, and starter menu items.
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => void copyText(seedSql, 'seed.sql')}
-                  className="inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-lg border border-[#27272E] bg-[#1C1C21] px-3.5 text-xs font-medium text-[#F5F5F4] transition-colors hover:bg-[#232329]"
+                  className="inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-lg border border-[#3F393D] bg-[#242225] px-3.5 text-xs font-medium text-[#F5F0E8] transition-colors hover:bg-[#2C292D]"
                 >
-                  <Copy className="h-3.5 w-3.5" />
+                  <Copy className="h-3.5 w-3.5 text-copper" />
                   Copy seed.sql
                 </button>
               </div>
             </div>
           </section>
 
-          <section className="rounded-2xl border border-[#27272E] bg-[#141417] p-5 sm:p-6">
+          <section className="rounded-2xl border border-[#2D2A2E] bg-[#1C1B1D] p-5 sm:p-6">
             <div className="flex items-start justify-between gap-3">
               <div>
-                <h2 className="font-display text-lg font-semibold text-[#F5F5F4]">
+                <h2 className="font-display text-lg font-semibold text-[#F5F0E8]">
                   3. Configure Environment Variables
                 </h2>
-                <p className="mt-1 text-sm text-[#A1A1AA]">
-                  Add these frontend-safe variables to your local <code className="font-mono text-xs text-[#F5F5F4]">.env.local</code>, AI Studio Secrets, and Vercel Environment Variables. Never place a <code className="font-mono text-xs text-[#F5F5F4]">service_role</code> key or WhatsApp API secret token in frontend code.
+                <p className="mt-1 text-sm text-[#AAA4A0]">
+                  Add these frontend-safe variables to your local <code className="font-mono text-xs text-copper">.env.local</code>, AI Studio Secrets, and Vercel Environment Variables. Never place a <code className="font-mono text-xs text-[#F5F0E8]">service_role</code> key or WhatsApp API secret token in frontend code.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => void copyText(ENV_SNIPPET, 'Environment template')}
-                className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-lg border border-[#27272E] bg-[#1C1C21] px-3 text-xs font-medium text-[#F5F5F4] transition-colors hover:bg-[#232329]"
+                className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-lg border border-[#3F393D] bg-[#242225] px-3 text-xs font-medium text-[#F5F0E8] transition-colors hover:bg-[#2C292D]"
               >
-                <Copy className="h-3.5 w-3.5" />
+                <Copy className="h-3.5 w-3.5 text-copper" />
                 Copy
               </button>
             </div>
-            <pre className="mt-3 overflow-x-auto rounded-xl border border-[#27272E] bg-[#0B0B0D] p-4 font-mono text-xs leading-relaxed text-[#E4E4E7]">
+            <pre className="mt-3 overflow-x-auto rounded-xl border border-[#2D2A2E] bg-[#111112] p-4 font-mono text-xs leading-relaxed text-[#E8E0D5]">
               {ENV_SNIPPET}
             </pre>
           </section>
 
-          <section className="rounded-2xl border border-[#27272E] bg-[#141417] p-5 sm:p-6">
+          <section className="rounded-2xl border border-[#2D2A2E] bg-[#1C1B1D] p-5 sm:p-6">
             <div className="flex items-start justify-between gap-3">
               <div>
-                <h2 className="font-display text-lg font-semibold text-[#F5F5F4]">
+                <h2 className="font-display text-lg font-semibold text-[#F5F0E8]">
                   4. Create Your First Super Admin
                 </h2>
-                <p className="mt-1 text-sm text-[#A1A1AA]">
-                  In Supabase Dashboard &rarr; <strong className="text-[#F5F5F4]">Authentication &rarr; Users</strong>, create a staff user with email &amp; password, then run:
+                <p className="mt-1 text-sm text-[#AAA4A0]">
+                  In Supabase Dashboard &rarr; <strong className="text-[#F5F0E8]">Authentication &rarr; Users</strong>, create a staff user with email &amp; password, then run:
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => void copyText(ADMIN_SQL_SNIPPET, 'Admin SQL snippet')}
-                className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-lg border border-[#27272E] bg-[#1C1C21] px-3 text-xs font-medium text-[#F5F5F4] transition-colors hover:bg-[#232329]"
+                className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-lg border border-[#3F393D] bg-[#242225] px-3 text-xs font-medium text-[#F5F0E8] transition-colors hover:bg-[#2C292D]"
               >
-                <Copy className="h-3.5 w-3.5" />
+                <Copy className="h-3.5 w-3.5 text-copper" />
                 Copy
               </button>
             </div>
-            <pre className="mt-3 overflow-x-auto rounded-xl border border-[#27272E] bg-[#0B0B0D] p-4 font-mono text-xs leading-relaxed text-[#E4E4E7]">
+            <pre className="mt-3 overflow-x-auto rounded-xl border border-[#2D2A2E] bg-[#111112] p-4 font-mono text-xs leading-relaxed text-[#E8E0D5]">
               {ADMIN_SQL_SNIPPET}
             </pre>
           </section>
 
-          <section className="rounded-2xl border border-[#27272E] bg-[#141417] p-5 sm:p-6">
-            <h2 className="font-display text-lg font-semibold text-[#F5F5F4]">
+          <section className="rounded-2xl border border-[#2D2A2E] bg-[#1C1B1D] p-5 sm:p-6">
+            <h2 className="font-display text-lg font-semibold text-[#F5F0E8]">
               5. WhatsApp &amp; Security Notes
             </h2>
-            <p className="mt-1.5 text-sm leading-relaxed text-[#A1A1AA]">
-              Personal WhatsApp sending uses Click-to-Chat (<code className="font-mono text-xs text-[#F5F5F4]">wa.me</code>) so you review and send messages directly from your own WhatsApp number. Automated bulk messaging with delivery receipts requires Meta WhatsApp Business Cloud API credentials kept strictly inside a server-side Supabase Edge Function or backend endpoint. Public table QR codes cannot alone prove physical presence — enable Table Verification PIN inside Settings for dine-in verification.
+            <p className="mt-1.5 text-sm leading-relaxed text-[#AAA4A0]">
+              Personal WhatsApp sending uses Click-to-Chat (<code className="font-mono text-xs text-copper">wa.me</code>) so you review and send messages directly from your own WhatsApp number. Automated bulk messaging with delivery receipts requires Meta WhatsApp Business Cloud API credentials kept strictly inside a server-side Supabase Edge Function or backend endpoint. Public table QR codes cannot alone prove physical presence — enable Table Verification PIN inside Settings for dine-in verification.
             </p>
           </section>
         </div>

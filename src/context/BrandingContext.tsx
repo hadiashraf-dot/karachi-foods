@@ -5,16 +5,19 @@ import { sanitizeImageUrl } from '../lib/validation';
 import { DEFAULT_RESTAURANT_SLUG } from '../lib/format';
 import type { RestaurantSettings } from '../types/database';
 
-export const DEFAULT_ACCENT_COLOR = '#D4A24C';
+export const DEFAULT_ACCENT_COLOR = '#7A263A';
 
 export const ACCENT_PRESETS: Array<{ label: string; value: string }> = [
-  { label: 'Brushed Gold', value: '#D4A24C' },
-  { label: 'Warm Amber', value: '#F59E0B' },
-  { label: 'Antique Bronze', value: '#C28852' },
-  { label: 'Emerald', value: '#10B981' },
-  { label: 'Ivory', value: '#E5E5E5' },
-  { label: 'Crimson', value: '#E11D48' },
+  { label: 'Midnight Burgundy', value: '#7A263A' },
+  { label: 'Claret Wine', value: '#8E2B42' },
+  { label: 'Muted Copper', value: '#C58B68' },
+  { label: 'Deep Plum', value: '#5B2B46' },
+  { label: 'Oxblood', value: '#6E1F2A' },
+  { label: 'Slate Pine', value: '#2F5249' },
 ];
+
+// Map any legacy default gold/brown value stored in DB to Midnight Luxury burgundy
+const RETIRED_THEME_DEFAULTS = new Set(['#D4A24C', '#79523D']);
 
 export interface BrandingState {
   restaurantName: string;
@@ -36,7 +39,7 @@ export interface BrandingState {
 
 const DEFAULT_BRANDING: BrandingState = {
   restaurantName: 'Karachi Foods',
-  tagline: 'Authentic charcoal BBQ, karahi & freshly baked naan.',
+  tagline: 'Charcoal-fired heritage, served late into the night.',
   logoUrl: null,
   accentColor: DEFAULT_ACCENT_COLOR,
   address: 'Karachi, Pakistan',
@@ -64,9 +67,10 @@ const BrandingContext = createContext<BrandingContextValue | null>(null);
 
 export function normalizeHexColor(value: string | null | undefined): string {
   if (!value) return DEFAULT_ACCENT_COLOR;
-  const trimmed = value.trim();
-  if (/^#[0-9A-Fa-f]{6}$/.test(trimmed)) {
-    return trimmed.toUpperCase();
+  const trimmed = value.trim().toUpperCase();
+  if (RETIRED_THEME_DEFAULTS.has(trimmed)) return DEFAULT_ACCENT_COLOR;
+  if (/^#[0-9A-F]{6}$/.test(trimmed)) {
+    return trimmed;
   }
   return DEFAULT_ACCENT_COLOR;
 }
@@ -88,9 +92,8 @@ function lightenHex(hex: string, amount = 0.14): string {
 
 function contrastInk(hex: string): string {
   const { r, g, b } = hexToRgb(hex);
-  // Relative luminance heuristic for crisp text contrast on accent buttons
   const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-  return luminance > 0.56 ? '#0B0B0D' : '#F5F5F4';
+  return luminance > 0.56 ? '#111112' : '#F5F0E8';
 }
 
 function settingsToBranding(s: RestaurantSettings): BrandingState {
@@ -165,7 +168,6 @@ export function BrandingProvider({ children }: { children: React.ReactNode }) {
       const fresh = await fetchPublicSettings(DEFAULT_RESTAURANT_SLUG);
       applySettings(fresh);
     } catch {
-      // Preserve defaults or previous branding if offline/unconfigured
       applyDocumentBranding(DEFAULT_BRANDING);
     } finally {
       setLoading(false);

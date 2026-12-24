@@ -110,7 +110,7 @@ export function OrdersPage() {
   }, [profile?.restaurant_id, loadOrders, showToast]);
 
   const columns = useMemo(() => {
-    // Sort active kitchen tickets oldest-first (FIFO) so urgent orders stay at the top
+    // FIFO ordering so oldest tickets remain at the top of the pass
     const asc = (a: StaffOrder, b: StaffOrder) =>
       new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
 
@@ -166,66 +166,64 @@ export function OrdersPage() {
     return (
       <article
         key={order.id}
-        className="flex flex-col rounded-2xl border border-[#27272E] bg-[#141417] transition-colors hover:border-[#35353E]"
+        className="flex flex-col rounded-xl border border-[#2D2A2E] bg-[#1C1B1D] transition-colors hover:border-[#3F393D]"
       >
         {/* Ticket Header */}
-        <div className="flex items-start justify-between gap-3 border-b border-[#27272E] px-4 py-3">
+        <div className="flex items-start justify-between gap-3 border-b border-[#2D2A2E] px-4 py-3.5">
           <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="font-mono text-lg font-bold text-[#F5F5F4] tabular-nums">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <span className="font-mono text-xl font-bold tracking-tight text-copper tabular-nums">
                 {order.order_number}
               </span>
-              <span
-                className={`rounded-md border px-2 py-0.5 text-[11px] font-semibold ${meta.textClass} ${meta.bgClass} ${meta.borderClass}`}
-              >
+              <span className={`text-[11px] font-semibold uppercase tracking-wider ${meta.textClass}`}>
                 {order.status === 'confirmed' ? 'Accepted' : meta.label}
               </span>
             </div>
-            <p className="mt-1 text-xs font-medium text-[#A1A1AA]">
+            <p className="mt-1 text-xs font-medium text-[#AAA4A0]">
               {order.order_type === 'dine_in'
                 ? `Dine In · Table ${order.table_code_snapshot || '—'}`
                 : 'Takeaway'}
               {' · '}
-              {order.customer_name}
+              <span className="text-[#F5F0E8]">{order.customer_name}</span>
             </p>
           </div>
 
           <div className="shrink-0 text-right">
             <p
-              className={`inline-flex items-center gap-1 font-mono text-xs font-bold tabular-nums ${
-                elapsed.urgent ? 'text-rose-400' : 'text-accent'
+              className={`inline-flex items-center gap-1 font-mono text-xs font-semibold tabular-nums ${
+                elapsed.urgent ? 'text-rose-400' : 'text-[#F5F0E8]'
               }`}
             >
-              <Clock className="h-3.5 w-3.5" />
+              <Clock className={`h-3.5 w-3.5 ${elapsed.urgent ? 'text-rose-400' : 'text-copper'}`} />
               {elapsed.label}
             </p>
-            <p className="mt-0.5 text-[11px] text-[#71717A] tabular-nums">
+            <p className="mt-0.5 font-mono text-[11px] text-[#7D7672] tabular-nums">
               {formatOrderTime(order.created_at)}
             </p>
           </div>
         </div>
 
         {/* Ticket Items */}
-        <div className="flex-1 space-y-2.5 px-4 py-3.5">
-          <ul className="space-y-2">
+        <div className="flex-1 space-y-3 px-4 py-4">
+          <ul className="space-y-2.5">
             {(order.order_items || []).map((item) => (
               <li key={item.id} className="text-sm">
-                <div className="flex items-baseline gap-2">
-                  <span className="inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded bg-accent-soft px-1 font-mono text-xs font-bold text-accent tabular-nums">
+                <div className="flex items-baseline gap-2.5">
+                  <span className="inline-flex h-6 min-w-6 shrink-0 items-center justify-center rounded-md border border-copper-soft bg-copper-soft px-1.5 font-mono text-xs font-bold text-copper tabular-nums">
                     {item.quantity}×
                   </span>
-                  <span className="font-semibold text-[#F5F5F4] leading-snug">
+                  <span className="text-[15px] font-semibold leading-snug text-[#F5F0E8]">
                     {item.item_name_snapshot}
                   </span>
                 </div>
                 {(item.selected_options_json || []).length > 0 && (
-                  <p className="ml-7 mt-0.5 text-xs text-[#A1A1AA]">
+                  <p className="ml-8.5 mt-0.5 text-xs text-[#AAA4A0]">
                     {item.selected_options_json.map((o) => o.label).join(' · ')}
                   </p>
                 )}
                 {item.special_instructions && (
-                  <p className="ml-7 mt-1 rounded-md border border-amber-500/25 bg-amber-500/10 px-2 py-1 text-xs font-medium text-amber-200">
-                    Note: {item.special_instructions}
+                  <p className="ml-8.5 mt-1.5 rounded-lg border border-copper-soft bg-copper-soft px-2.5 py-1.5 text-xs font-medium text-[#F5F0E8]">
+                    <span className="text-copper">Note:</span> {item.special_instructions}
                   </p>
                 )}
               </li>
@@ -233,21 +231,22 @@ export function OrdersPage() {
           </ul>
 
           {order.special_instructions && (
-            <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
-              <span className="font-semibold">Order note:</span> {order.special_instructions}
+            <div className="rounded-lg border border-copper-soft bg-copper-soft px-3 py-2 text-xs text-[#F5F0E8]">
+              <span className="font-semibold text-copper">Order note:</span>{' '}
+              {order.special_instructions}
             </div>
           )}
         </div>
 
         {/* Ticket Footer Actions */}
-        <div className="flex items-center gap-2 border-t border-[#27272E] px-4 py-3">
+        <div className="flex items-center gap-2 border-t border-[#2D2A2E] px-4 py-3">
           {order.status === 'pending' && (
             <>
               <button
                 type="button"
                 disabled={isBusy}
                 onClick={() => void handleStatusChange(order, 'confirmed')}
-                className="min-h-[40px] flex-1 rounded-xl bg-accent px-3 text-xs font-bold text-accent-ink transition-colors disabled:opacity-50 whitespace-nowrap"
+                className="min-h-[42px] flex-1 rounded-xl bg-accent px-3 text-xs font-semibold tracking-wide text-accent-ink transition-colors disabled:opacity-50 whitespace-nowrap"
               >
                 {isBusy ? 'Accepting...' : 'Accept Order'}
               </button>
@@ -256,7 +255,7 @@ export function OrdersPage() {
                 disabled={isBusy}
                 onClick={() => setCancelTarget(order)}
                 aria-label={`Cancel order ${order.order_number}`}
-                className="flex h-[40px] w-[40px] shrink-0 items-center justify-center rounded-xl border border-[#35353E] text-[#A1A1AA] transition-colors hover:border-rose-500/40 hover:bg-rose-500/10 hover:text-rose-300"
+                className="flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-xl border border-[#3F393D] bg-[#161517] text-[#AAA4A0] transition-colors hover:border-rose-500/40 hover:bg-rose-500/10 hover:text-rose-300"
               >
                 <XCircle className="h-4 w-4" />
               </button>
@@ -269,7 +268,7 @@ export function OrdersPage() {
                 type="button"
                 disabled={isBusy}
                 onClick={() => void handleStatusChange(order, 'preparing')}
-                className="min-h-[40px] flex-1 rounded-xl bg-sky-500 px-3 text-xs font-bold text-black transition-colors hover:bg-sky-400 disabled:opacity-50 whitespace-nowrap"
+                className="min-h-[42px] flex-1 rounded-xl bg-copper px-3 text-xs font-bold tracking-wide text-[#111112] transition-opacity hover:opacity-90 disabled:opacity-50 whitespace-nowrap"
               >
                 {isBusy ? 'Updating...' : 'Start Preparing'}
               </button>
@@ -278,7 +277,7 @@ export function OrdersPage() {
                 disabled={isBusy}
                 onClick={() => setCancelTarget(order)}
                 aria-label={`Cancel order ${order.order_number}`}
-                className="flex h-[40px] w-[40px] shrink-0 items-center justify-center rounded-xl border border-[#35353E] text-[#A1A1AA] transition-colors hover:border-rose-500/40 hover:bg-rose-500/10 hover:text-rose-300"
+                className="flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-xl border border-[#3F393D] bg-[#161517] text-[#AAA4A0] transition-colors hover:border-rose-500/40 hover:bg-rose-500/10 hover:text-rose-300"
               >
                 <XCircle className="h-4 w-4" />
               </button>
@@ -291,7 +290,7 @@ export function OrdersPage() {
                 type="button"
                 disabled={isBusy}
                 onClick={() => void handleStatusChange(order, 'ready')}
-                className="min-h-[40px] flex-1 rounded-xl bg-emerald-500 px-3 text-xs font-bold text-black transition-colors hover:bg-emerald-400 disabled:opacity-50 whitespace-nowrap"
+                className="min-h-[42px] flex-1 rounded-xl bg-emerald-600 px-3 text-xs font-bold tracking-wide text-[#F5F0E8] transition-colors hover:bg-emerald-500 disabled:opacity-50 whitespace-nowrap"
               >
                 {isBusy ? 'Updating...' : 'Mark Ready'}
               </button>
@@ -300,7 +299,7 @@ export function OrdersPage() {
                 disabled={isBusy}
                 onClick={() => setCancelTarget(order)}
                 aria-label={`Cancel order ${order.order_number}`}
-                className="flex h-[40px] w-[40px] shrink-0 items-center justify-center rounded-xl border border-[#35353E] text-[#A1A1AA] transition-colors hover:border-rose-500/40 hover:bg-rose-500/10 hover:text-rose-300"
+                className="flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-xl border border-[#3F393D] bg-[#161517] text-[#AAA4A0] transition-colors hover:border-rose-500/40 hover:bg-rose-500/10 hover:text-rose-300"
               >
                 <XCircle className="h-4 w-4" />
               </button>
@@ -312,7 +311,7 @@ export function OrdersPage() {
               type="button"
               disabled={isBusy}
               onClick={() => void handleStatusChange(order, 'completed')}
-              className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-accent px-3 text-xs font-bold text-accent-ink transition-colors disabled:opacity-50 whitespace-nowrap"
+              className="inline-flex min-h-[42px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-accent px-3 text-xs font-semibold tracking-wide text-accent-ink transition-colors disabled:opacity-50 whitespace-nowrap"
             >
               <CheckCircle2 className="h-3.5 w-3.5" />
               {isBusy ? 'Completing...' : 'Completed / Served'}
@@ -326,32 +325,29 @@ export function OrdersPage() {
   const renderColumn = (
     key: KdsColumnKey,
     title: string,
-    accentClass: string,
-    dotClass: string,
+    topRuleClass: string,
+    titleClass: string,
     items: StaffOrder[],
     emptyHint: string
   ) => (
     <section
-      className={`flex min-h-[420px] flex-col rounded-2xl border border-[#27272E] bg-[#0F0F12] ${
+      className={`flex min-h-[440px] flex-col overflow-hidden rounded-2xl border border-[#2D2A2E] border-t-2 bg-[#161517] ${topRuleClass} ${
         mobileCol === key ? 'flex' : 'hidden lg:flex'
       }`}
     >
-      <div className="flex items-center justify-between border-b border-[#27272E] px-4 py-3.5">
-        <div className="flex items-center gap-2">
-          <span className={`h-2.5 w-2.5 rounded-full ${dotClass}`} />
-          <h2 className={`font-display text-sm font-bold tracking-tight ${accentClass}`}>
-            {title}
-          </h2>
-        </div>
-        <span className="rounded-md bg-[#1C1C21] px-2 py-0.5 font-mono text-xs font-bold text-[#F5F5F4] tabular-nums">
+      <div className="flex items-center justify-between border-b border-[#2D2A2E] px-4 py-3.5">
+        <h2 className={`font-display text-base font-semibold ${titleClass}`}>
+          {title}
+        </h2>
+        <span className="rounded-md border border-[#2D2A2E] bg-[#1C1B1D] px-2.5 py-0.5 font-mono text-xs font-semibold text-[#F5F0E8] tabular-nums">
           {items.length}
         </span>
       </div>
 
-      <div className="kds-scroll flex-1 space-y-3 overflow-y-auto p-3">
+      <div className="kds-scroll flex-1 space-y-3 overflow-y-auto p-3.5">
         {items.length === 0 ? (
-          <div className="flex h-40 items-center justify-center rounded-xl border border-dashed border-[#27272E] px-4 text-center">
-            <p className="text-xs text-[#71717A]">{emptyHint}</p>
+          <div className="flex h-44 items-center justify-center rounded-xl border border-dashed border-[#2D2A2E] px-4 text-center">
+            <p className="text-xs text-[#7D7672]">{emptyHint}</p>
           </div>
         ) : (
           items.map(renderTicketCard)
@@ -363,34 +359,34 @@ export function OrdersPage() {
   return (
     <StaffLayout
       title="Kitchen Display"
-      subtitle="Live three-column kitchen workflow with real-time order updates"
+      subtitle="Live three-column pass board with real-time order synchronization"
       fullWidth
       actions={
         <>
-          <div className="inline-flex rounded-xl border border-[#27272E] bg-[#141417] p-0.5">
+          <div className="inline-flex rounded-xl border border-[#2D2A2E] bg-[#1C1B1D] p-0.5">
             <button
               type="button"
               onClick={() => setViewMode('kitchen')}
-              className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-colors whitespace-nowrap ${
+              className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-lg px-3.5 text-xs font-semibold transition-colors whitespace-nowrap ${
                 viewMode === 'kitchen'
                   ? 'bg-accent text-accent-ink'
-                  : 'text-[#A1A1AA] hover:text-[#F5F5F4]'
+                  : 'text-[#AAA4A0] hover:text-[#F5F0E8]'
               }`}
             >
               <ChefHat className="h-3.5 w-3.5" />
-              Live Kitchen
+              Live Pass
             </button>
             <button
               type="button"
               onClick={() => setViewMode('history')}
-              className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-colors whitespace-nowrap ${
+              className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-lg px-3.5 text-xs font-semibold transition-colors whitespace-nowrap ${
                 viewMode === 'history'
                   ? 'bg-accent text-accent-ink'
-                  : 'text-[#A1A1AA] hover:text-[#F5F5F4]'
+                  : 'text-[#AAA4A0] hover:text-[#F5F0E8]'
               }`}
             >
               <History className="h-3.5 w-3.5" />
-              Order History
+              History
             </button>
           </div>
 
@@ -398,22 +394,22 @@ export function OrdersPage() {
             type="button"
             onClick={() => setMuted((m) => !m)}
             aria-label={muted ? 'Unmute new order alerts' : 'Mute new order alerts'}
-            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[#27272E] bg-[#141417] px-3 py-2 text-xs font-medium text-[#F5F5F4] transition-colors hover:bg-[#1C1C21] whitespace-nowrap"
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[#2D2A2E] bg-[#1C1B1D] px-3 py-2 text-xs font-medium text-[#F5F0E8] transition-colors hover:border-[#3F393D] hover:bg-[#242225] whitespace-nowrap"
           >
             {muted ? (
-              <VolumeX className="h-4 w-4 text-[#71717A]" />
+              <VolumeX className="h-4 w-4 text-[#7D7672]" />
             ) : (
-              <Volume2 className="h-4 w-4 text-accent" />
+              <Volume2 className="h-4 w-4 text-copper" />
             )}
-            <span className="hidden sm:inline">{muted ? 'Muted' : 'Sound On'}</span>
+            <span className="hidden sm:inline">{muted ? 'Muted' : 'Chime On'}</span>
           </button>
 
           <button
             type="button"
             onClick={() => void loadOrders(false)}
-            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[#27272E] bg-[#141417] px-3 py-2 text-xs font-medium text-[#F5F5F4] transition-colors hover:bg-[#1C1C21] whitespace-nowrap"
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[#2D2A2E] bg-[#1C1B1D] px-3 py-2 text-xs font-medium text-[#F5F0E8] transition-colors hover:border-[#3F393D] hover:bg-[#242225] whitespace-nowrap"
           >
-            <RefreshCw className="h-3.5 w-3.5" />
+            <RefreshCw className="h-3.5 w-3.5 text-copper" />
             <span className="hidden sm:inline">Refresh</span>
           </button>
         </>
@@ -445,7 +441,7 @@ export function OrdersPage() {
                 className={`flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border text-xs font-semibold transition-colors ${
                   mobileCol === tab.key
                     ? 'border-accent bg-accent text-accent-ink'
-                    : 'border-[#27272E] bg-[#141417] text-[#A1A1AA]'
+                    : 'border-[#2D2A2E] bg-[#1C1B1D] text-[#AAA4A0]'
                 }`}
               >
                 <span>{tab.label}</span>
@@ -454,29 +450,29 @@ export function OrdersPage() {
             ))}
           </div>
 
-          {/* 3-Column Full-Width Kitchen Board */}
+          {/* 3-Column Full-Width Kitchen Pass Board */}
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
             {renderColumn(
               'new',
               'New Orders',
-              'text-amber-300',
-              'bg-amber-400',
+              'border-t-[#C58B68]',
+              'text-copper',
               columns.new,
               'Waiting for incoming orders'
             )}
             {renderColumn(
               'preparing',
               'Preparing',
-              'text-accent',
-              'bg-accent',
+              'border-t-[#7A263A]',
+              'text-[#F5F0E8]',
               columns.preparing,
               'No dishes currently in prep'
             )}
             {renderColumn(
               'ready',
               'Ready to Serve',
+              'border-t-emerald-400',
               'text-emerald-300',
-              'bg-emerald-400',
               columns.ready,
               'No orders waiting for pickup'
             )}
@@ -486,13 +482,13 @@ export function OrdersPage() {
         <div className="space-y-4">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="relative w-full sm:max-w-sm">
-              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#71717A]" />
+              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#7D7672]" />
               <input
                 type="search"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search DF-1001, name, phone, table..."
-                className="ring-accent min-h-[42px] w-full rounded-xl border border-[#27272E] bg-[#141417] pl-10 pr-4 text-sm text-[#F5F5F4] placeholder:text-[#71717A] focus:outline-none"
+                className="ring-accent min-h-[42px] w-full rounded-xl border border-[#2D2A2E] bg-[#1C1B1D] pl-10 pr-4 text-sm text-[#F5F0E8] placeholder:text-[#7D7672] focus:outline-none"
               />
             </div>
 
@@ -511,7 +507,7 @@ export function OrdersPage() {
                   className={`min-h-[38px] rounded-xl border px-3.5 text-xs font-semibold transition-colors whitespace-nowrap ${
                     historyFilter === f.value
                       ? 'border-accent bg-accent text-accent-ink'
-                      : 'border-[#27272E] bg-[#141417] text-[#A1A1AA] hover:text-[#F5F5F4]'
+                      : 'border-[#2D2A2E] bg-[#1C1B1D] text-[#AAA4A0] hover:text-[#F5F0E8]'
                   }`}
                 >
                   {f.label}
@@ -521,11 +517,11 @@ export function OrdersPage() {
           </div>
 
           {historyOrders.length === 0 ? (
-            <div className="rounded-2xl border border-[#27272E] bg-[#141417] px-6 py-12 text-center">
-              <p className="font-display text-base font-semibold text-[#F5F5F4]">
+            <div className="rounded-2xl border border-[#2D2A2E] bg-[#1C1B1D] px-6 py-12 text-center">
+              <p className="font-display text-lg font-medium text-[#F5F0E8]">
                 No historical orders found
               </p>
-              <p className="mt-1 text-sm text-[#71717A]">
+              <p className="mt-1 text-sm text-[#7D7672]">
                 Completed and cancelled orders are safely archived here.
               </p>
             </div>
@@ -537,41 +533,41 @@ export function OrdersPage() {
                 return (
                   <article
                     key={order.id}
-                    className="overflow-hidden rounded-2xl border border-[#27272E] bg-[#141417]"
+                    className="overflow-hidden rounded-2xl border border-[#2D2A2E] bg-[#1C1B1D]"
                   >
                     <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2.5">
-                          <span className="font-mono text-base font-bold text-[#F5F5F4] tabular-nums">
+                          <span className="font-mono text-base font-bold text-copper tabular-nums">
                             {order.order_number}
                           </span>
                           <span className={`text-xs font-semibold ${meta.textClass}`}>
                             {meta.label}
                           </span>
-                          <span className="text-xs text-[#71717A]">
+                          <span className="text-xs text-[#7D7672]">
                             {order.order_type === 'dine_in'
                               ? `Table ${order.table_code_snapshot || '—'}`
                               : 'Takeaway'}
                           </span>
                         </div>
-                        <p className="mt-1 text-xs text-[#A1A1AA]">
+                        <p className="mt-1 text-xs text-[#AAA4A0]">
                           {order.customer_name}
                           {order.customer_phone ? ` · ${order.customer_phone}` : ''}
                           {' · '}
-                          <span className="tabular-nums">
+                          <span className="font-mono tabular-nums">
                             {formatOrderDateTime(order.created_at)}
                           </span>
                         </p>
                       </div>
 
                       <div className="flex items-center gap-4">
-                        <span className="font-semibold text-accent tabular-nums">
+                        <span className="font-mono font-semibold text-[#F5F0E8] tabular-nums">
                           {formatPKR(order.total_amount)}
                         </span>
                         <button
                           type="button"
                           onClick={() => setExpandedId(isExpanded ? null : order.id)}
-                          className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-[#27272E] bg-[#1C1C21] px-3 text-xs font-medium text-[#F5F5F4]"
+                          className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-[#2D2A2E] bg-[#242225] px-3 text-xs font-medium text-[#F5F0E8] hover:border-[#3F393D]"
                         >
                           {isExpanded ? 'Hide' : 'Details'}
                           {isExpanded ? (
@@ -584,21 +580,23 @@ export function OrdersPage() {
                     </div>
 
                     {isExpanded && (
-                      <div className="border-t border-[#27272E] bg-[#0F0F12] px-4 py-3.5 text-sm">
-                        <ul className="divide-y divide-[#27272E]">
+                      <div className="border-t border-[#2D2A2E] bg-[#161517] px-4 py-3.5 text-sm">
+                        <ul className="divide-y divide-[#2D2A2E]">
                           {(order.order_items || []).map((item) => (
                             <li key={item.id} className="flex justify-between gap-4 py-2">
-                              <span className="text-[#F5F5F4]">
-                                <span className="tabular-nums text-accent">{item.quantity}×</span>{' '}
+                              <span className="text-[#F5F0E8]">
+                                <span className="font-mono text-copper tabular-nums">
+                                  {item.quantity}×
+                                </span>{' '}
                                 {item.item_name_snapshot}
                               </span>
-                              <span className="tabular-nums text-[#A1A1AA]">
+                              <span className="font-mono text-[#AAA4A0] tabular-nums">
                                 {formatPKR(item.line_total)}
                               </span>
                             </li>
                           ))}
                         </ul>
-                        <p className="mt-2 font-mono text-[11px] text-[#71717A]">
+                        <p className="mt-2 font-mono text-[11px] text-[#7D7672]">
                           Tracking Code: {order.tracking_code}
                         </p>
                       </div>

@@ -426,7 +426,7 @@ export function CustomersPage() {
         <button
           type="button"
           onClick={() => void loadAll()}
-          className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[#27272E] bg-[#141417] px-3.5 text-xs font-medium text-[#F5F5F4] hover:bg-[#1C1C21] whitespace-nowrap"
+          className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[#2D2A2E] bg-[#1C1B1D] px-3.5 text-xs font-medium text-[#F5F0E8] hover:bg-[#242225] whitespace-nowrap"
         >
           <RefreshCw className="h-3.5 w-3.5" />
           Refresh
@@ -440,18 +440,18 @@ export function CustomersPage() {
       )}
 
       {!supported ? (
-        <div className="rounded-2xl border border-accent-soft bg-[#141417] p-6 sm:p-8">
+        <div className="rounded-2xl border border-accent-soft bg-[#1C1B1D] p-6 sm:p-8">
           <div className="flex items-start gap-3">
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-accent">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-copper-soft text-copper">
               <Database className="h-5 w-5" />
             </div>
             <div>
-              <h2 className="font-display text-lg font-bold text-[#F5F5F4]">
+              <h2 className="font-display text-xl font-semibold text-[#F5F0E8]">
                 Run the Customer CRM migration to activate
               </h2>
-              <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-[#A1A1AA]">
+              <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-[#AAA4A0]">
                 No fake customers are displayed. Execute{' '}
-                <code className="rounded bg-[#0B0B0D] px-1.5 py-0.5 font-mono text-xs text-accent">
+                <code className="rounded bg-[#111112] px-1.5 py-0.5 font-mono text-xs text-copper">
                   supabase/migrations/20261224_customer_crm_whatsapp.sql
                 </code>{' '}
                 in your Supabase SQL Editor to create the admin-only{' '}
@@ -461,7 +461,7 @@ export function CustomersPage() {
               </p>
               <Link
                 to="/setup"
-                className="mt-4 inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-accent px-4 text-xs font-bold text-accent-ink"
+                className="mt-4 inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-accent px-4 text-xs font-bold text-copper-ink"
               >
                 Open Setup Guide to Copy SQL
               </Link>
@@ -471,7 +471,7 @@ export function CustomersPage() {
       ) : (
         <>
           {/* 4 Separate Tabs */}
-          <div className="no-scrollbar mb-6 flex items-center gap-2 overflow-x-auto border-b border-[#27272E] pb-3">
+          <div className="no-scrollbar mb-6 flex items-center gap-2 overflow-x-auto border-b border-[#2D2A2E] pb-3">
             {(
               [
                 { id: 'customers', label: 'Customers', icon: Users },
@@ -487,7 +487,7 @@ export function CustomersPage() {
                 className={`inline-flex min-h-[40px] shrink-0 items-center gap-2 rounded-xl border px-4 text-xs font-semibold transition-colors whitespace-nowrap ${
                   activeTab === id
                     ? 'border-accent bg-accent text-accent-ink'
-                    : 'border-[#27272E] bg-[#141417] text-[#A1A1AA] hover:border-[#35353E] hover:text-[#F5F5F4]'
+                    : 'border-[#2D2A2E] bg-[#1C1B1D] text-[#AAA4A0] hover:border-[#3F393D] hover:text-[#F5F0E8]'
                 }`}
               >
                 <Icon className="h-3.5 w-3.5" />
@@ -500,29 +500,29 @@ export function CustomersPage() {
             <TableRowsSkeleton rows={6} />
           ) : activeTab === 'customers' ? (
             <div className="space-y-5">
-              {/* Customer KPI Cards */}
-              <div className="grid grid-cols-2 gap-3.5 lg:grid-cols-4">
-                <div className="rounded-2xl border border-[#27272E] bg-[#141417] p-4">
-                  <p className="text-xs text-[#71717A]">Total Customers</p>
-                  <p className="mt-1.5 font-display text-2xl font-bold text-[#F5F5F4] tabular-nums">
+              {/* Customer KPI Ledger */}
+              <div className="grid grid-cols-2 divide-x divide-y divide-[#2D2A2E] overflow-hidden rounded-2xl border border-[#2D2A2E] bg-[#1C1B1D] lg:grid-cols-4 lg:divide-y-0">
+                <div className="p-5">
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#AAA4A0]">Total Customers</p>
+                  <p className="mt-1.5 font-display text-3xl font-semibold text-[#F5F0E8] tabular-nums">
                     {kpis.total}
                   </p>
                 </div>
-                <div className="rounded-2xl border border-[#27272E] bg-[#141417] p-4">
-                  <p className="text-xs text-[#71717A]">New Customers</p>
-                  <p className="mt-1.5 font-display text-2xl font-bold text-sky-300 tabular-nums">
+                <div className="p-5">
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#AAA4A0]">New Customers</p>
+                  <p className="mt-1.5 font-display text-3xl font-semibold text-[#E8E0D5] tabular-nums">
                     {kpis.newCount}
                   </p>
                 </div>
-                <div className="rounded-2xl border border-[#27272E] bg-[#141417] p-4">
-                  <p className="text-xs text-[#71717A]">Returning Customers</p>
-                  <p className="mt-1.5 font-display text-2xl font-bold text-accent tabular-nums">
+                <div className="p-5">
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#AAA4A0]">Returning Customers</p>
+                  <p className="mt-1.5 font-display text-3xl font-semibold text-copper tabular-nums">
                     {kpis.returningCount}
                   </p>
                 </div>
-                <div className="rounded-2xl border border-[#27272E] bg-[#141417] p-4">
-                  <p className="text-xs text-[#71717A]">Total Customer Orders</p>
-                  <p className="mt-1.5 font-display text-2xl font-bold text-emerald-300 tabular-nums">
+                <div className="p-5">
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#AAA4A0]">Total Customer Orders</p>
+                  <p className="mt-1.5 font-display text-3xl font-semibold text-emerald-300 tabular-nums">
                     {kpis.totalOrders}
                   </p>
                 </div>
@@ -531,13 +531,13 @@ export function CustomersPage() {
               {/* Search & Segment Filters */}
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div className="relative w-full sm:max-w-sm">
-                  <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#71717A]" />
+                  <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#7D7672]" />
                   <input
                     type="search"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder="Search name or 03XXXXXXXXX..."
-                    className="ring-accent min-h-[42px] w-full rounded-xl border border-[#27272E] bg-[#141417] pl-10 pr-4 text-sm text-[#F5F5F4] placeholder:text-[#71717A] focus:outline-none"
+                    className="ring-accent min-h-[42px] w-full rounded-xl border border-[#2D2A2E] bg-[#1C1B1D] pl-10 pr-4 text-sm text-[#F5F0E8] placeholder:text-[#7D7672] focus:outline-none"
                   />
                 </div>
                 <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto">
@@ -557,7 +557,7 @@ export function CustomersPage() {
                       className={`min-h-[36px] shrink-0 rounded-xl border px-3 text-xs font-semibold transition-colors whitespace-nowrap ${
                         customerFilter === f.value
                           ? 'border-accent bg-accent text-accent-ink'
-                          : 'border-[#27272E] bg-[#141417] text-[#A1A1AA] hover:text-[#F5F5F4]'
+                          : 'border-[#2D2A2E] bg-[#1C1B1D] text-[#AAA4A0] hover:text-[#F5F0E8]'
                       }`}
                     >
                       {f.label}
@@ -567,11 +567,11 @@ export function CustomersPage() {
               </div>
 
               {filteredCustomers.length === 0 ? (
-                <div className="rounded-2xl border border-[#27272E] bg-[#141417] px-6 py-12 text-center">
-                  <p className="font-display text-base font-semibold text-[#F5F5F4]">
+                <div className="rounded-2xl border border-[#2D2A2E] bg-[#1C1B1D] px-6 py-12 text-center">
+                  <p className="font-display text-base font-semibold text-[#F5F0E8]">
                     No customers match this filter
                   </p>
-                  <p className="mt-1 text-sm text-[#71717A]">
+                  <p className="mt-1 text-sm text-[#7D7672]">
                     Customer profiles are created automatically when real orders include a phone number.
                   </p>
                 </div>
@@ -583,24 +583,24 @@ export function CustomersPage() {
                     return (
                       <article
                         key={c.id}
-                        className="overflow-hidden rounded-2xl border border-[#27272E] bg-[#141417]"
+                        className="overflow-hidden rounded-2xl border border-[#2D2A2E] bg-[#1C1B1D]"
                       >
                         <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
                           <div className="min-w-0">
                             <div className="flex flex-wrap items-center gap-2.5">
-                              <h3 className="font-display text-base font-bold text-[#F5F5F4]">
+                              <h3 className="font-display text-lg font-semibold text-[#F5F0E8]">
                                 {c.full_name || 'Guest Customer'}
                               </h3>
-                              <span className="font-mono text-xs text-accent tabular-nums">
+                              <span className="font-mono text-xs text-copper tabular-nums">
                                 {c.phone_display}
                               </span>
-                              <span className="text-xs text-[#71717A]">
+                              <span className="text-xs text-[#7D7672]">
                                 {c.total_orders >= 2 ? 'Returning' : 'New'} · {c.total_orders} order
                                 {c.total_orders === 1 ? '' : 's'}
                               </span>
                             </div>
-                            <p className="mt-1 text-xs text-[#A1A1AA]">
-                              Spent <strong className="text-[#F5F5F4] tabular-nums">{formatPKR(c.total_spent)}</strong>
+                            <p className="mt-1 text-xs text-[#AAA4A0]">
+                              Spent <strong className="text-[#F5F0E8] tabular-nums">{formatPKR(c.total_spent)}</strong>
                               {' · '}Last order{' '}
                               <span className="tabular-nums">{formatOrderDateTime(c.last_order_at)}</span>
                               {c.last_order_summary ? ` · ${c.last_order_summary}` : ''}
@@ -614,7 +614,7 @@ export function CustomersPage() {
                               className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition-colors whitespace-nowrap ${
                                 c.marketing_opt_in
                                   ? 'border-emerald-500/35 bg-emerald-500/12 text-emerald-300'
-                                  : 'border-[#35353E] bg-[#1C1C21] text-[#A1A1AA] hover:text-[#F5F5F4]'
+                                  : 'border-[#3F393D] bg-[#242225] text-[#AAA4A0] hover:text-[#F5F0E8]'
                               }`}
                             >
                               {c.marketing_opt_in ? (
@@ -634,7 +634,7 @@ export function CustomersPage() {
                                 setIsTransactionalSend(true);
                                 setActiveTab('messages');
                               }}
-                              className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-accent-soft bg-accent-soft px-3 text-xs font-semibold text-accent whitespace-nowrap"
+                              className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-copper-soft bg-copper-soft px-3 text-xs font-semibold text-copper whitespace-nowrap"
                             >
                               <MessageCircle className="h-3.5 w-3.5" />
                               WhatsApp
@@ -643,7 +643,7 @@ export function CustomersPage() {
                             <button
                               type="button"
                               onClick={() => void toggleExpandCustomer(c)}
-                              className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-[#27272E] bg-[#1C1C21] px-3 text-xs font-medium text-[#F5F5F4]"
+                              className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-[#2D2A2E] bg-[#242225] px-3 text-xs font-medium text-[#F5F0E8]"
                             >
                               History
                               {expanded ? (
@@ -656,32 +656,32 @@ export function CustomersPage() {
                         </div>
 
                         {expanded && (
-                          <div className="border-t border-[#27272E] bg-[#0F0F12] px-4 py-3.5 text-xs">
-                            <p className="mb-2 text-[#71717A]">
-                              First order: <span className="tabular-nums text-[#A1A1AA]">{formatOrderDateTime(c.first_order_at)}</span>
+                          <div className="border-t border-[#2D2A2E] bg-[#161517] px-4 py-3.5 text-xs">
+                            <p className="mb-2 text-[#7D7672]">
+                              First order: <span className="tabular-nums text-[#AAA4A0]">{formatOrderDateTime(c.first_order_at)}</span>
                             </p>
                             {loadingHistoryId === c.id ? (
-                              <p className="text-[#71717A]">Loading order history...</p>
+                              <p className="text-[#7D7672]">Loading order history...</p>
                             ) : history.length === 0 ? (
-                              <p className="text-[#71717A]">No matching orders found.</p>
+                              <p className="text-[#7D7672]">No matching orders found.</p>
                             ) : (
-                              <ul className="divide-y divide-[#27272E]">
+                              <ul className="divide-y divide-[#2D2A2E]">
                                 {history.map((o) => (
                                   <li key={o.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
                                     <div>
-                                      <span className="font-mono font-bold text-[#F5F5F4]">
+                                      <span className="font-mono font-bold text-[#F5F0E8]">
                                         {o.order_number}
                                       </span>
-                                      <span className="ml-2 text-[#71717A] tabular-nums">
+                                      <span className="ml-2 text-[#7D7672] tabular-nums">
                                         {formatOrderDateTime(o.created_at)}
                                       </span>
-                                      <p className="text-[#A1A1AA]">
+                                      <p className="text-[#AAA4A0]">
                                         {(o.order_items || [])
                                           .map((i) => `${i.quantity}x ${i.item_name_snapshot}`)
                                           .join(', ')}
                                       </p>
                                     </div>
-                                    <span className="font-semibold text-accent tabular-nums">
+                                    <span className="font-mono font-semibold text-copper tabular-nums">
                                       {formatPKR(o.total_amount)}
                                     </span>
                                   </li>
@@ -700,9 +700,9 @@ export function CustomersPage() {
             <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
               {/* Composer Column */}
               <div className="space-y-5 lg:col-span-7">
-                <div className="rounded-2xl border border-[#27272E] bg-[#141417] p-5">
-                  <div className="flex items-start gap-2.5 rounded-xl border border-accent-soft bg-accent-soft p-3 text-xs leading-relaxed text-[#F5F5F4]">
-                    <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-accent" />
+                <div className="rounded-2xl border border-[#2D2A2E] bg-[#1C1B1D] p-5">
+                  <div className="flex items-start gap-2.5 rounded-xl border border-copper-soft bg-copper-soft p-3 text-xs leading-relaxed text-[#F5F0E8]">
+                    <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-copper" />
                     <span>
                       <strong>Click-to-Chat Mode (Personal WhatsApp Number):</strong> Prepares prefilled{' '}
                       <code className="font-mono">wa.me</code> links so you review and press Send yourself.
@@ -713,7 +713,7 @@ export function CustomersPage() {
                   <div className="mt-4 space-y-4">
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                       <div>
-                        <label className="block text-xs font-medium text-[#D4D4D8]">
+                        <label className="block text-xs font-medium text-[#E8E0D5]">
                           Campaign / Batch Name
                         </label>
                         <input
@@ -721,18 +721,18 @@ export function CustomersPage() {
                           value={campaignName}
                           onChange={(e) => setCampaignName(e.target.value)}
                           placeholder="e.g. Weekend BBQ Offer"
-                          className="ring-accent mt-1.5 min-h-[42px] w-full rounded-xl border border-[#27272E] bg-[#0B0B0D] px-3.5 text-sm text-[#F5F5F4] placeholder:text-[#71717A] focus:outline-none"
+                          className="ring-accent mt-1.5 min-h-[42px] w-full rounded-xl border border-[#2D2A2E] bg-[#111112] px-3.5 text-sm text-[#F5F0E8] placeholder:text-[#7D7672] focus:outline-none"
                         />
                       </div>
 
                       <div>
-                        <label className="block text-xs font-medium text-[#D4D4D8]">
+                        <label className="block text-xs font-medium text-[#E8E0D5]">
                           Load Template
                         </label>
                         <select
                           value={selectedTemplateId}
                           onChange={(e) => handleSelectTemplate(e.target.value)}
-                          className="ring-accent mt-1.5 min-h-[42px] w-full rounded-xl border border-[#27272E] bg-[#0B0B0D] px-3 text-sm text-[#F5F5F4] focus:outline-none"
+                          className="ring-accent mt-1.5 min-h-[42px] w-full rounded-xl border border-[#2D2A2E] bg-[#111112] px-3 text-sm text-[#F5F0E8] focus:outline-none"
                         >
                           <option value="">Custom message</option>
                           {templates.map((tpl) => (
@@ -744,7 +744,7 @@ export function CustomersPage() {
                       </div>
                     </div>
 
-                    <label className="flex cursor-pointer items-start gap-2.5 text-xs text-[#A1A1AA]">
+                    <label className="flex cursor-pointer items-start gap-2.5 text-xs text-[#AAA4A0]">
                       <input
                         type="checkbox"
                         checked={isTransactionalSend}
@@ -752,7 +752,7 @@ export function CustomersPage() {
                           setIsTransactionalSend(e.target.checked);
                           setSelectedIds(new Set());
                         }}
-                        className="mt-0.5 h-4 w-4 rounded border-[#35353E] accent-[var(--accent)]"
+                        className="mt-0.5 h-4 w-4 rounded border-[#3F393D] accent-[var(--accent)]"
                       />
                       <span>
                         Order-related / transactional thank-you only (allows messaging customers without promotional opt-in). Unchecked restricts list strictly to opted-in customers.
@@ -761,14 +761,14 @@ export function CustomersPage() {
 
                     <div>
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <label className="text-xs font-medium text-[#D4D4D8]">Message Text</label>
+                        <label className="text-xs font-medium text-[#E8E0D5]">Message Text</label>
                         <div className="flex flex-wrap gap-1.5">
                           {VARIABLES.map((v) => (
                             <button
                               key={v}
                               type="button"
                               onClick={() => setMessageBody((prev) => `${prev}${prev ? ' ' : ''}${v}`)}
-                              className="rounded-md border border-[#27272E] bg-[#0B0B0D] px-2 py-0.5 font-mono text-[10px] text-accent hover:border-accent-soft"
+                              className="rounded-md border border-[#2D2A2E] bg-[#111112] px-2 py-0.5 font-mono text-[10px] text-copper hover:border-accent-soft"
                             >
                               {v}
                             </button>
@@ -779,15 +779,15 @@ export function CustomersPage() {
                         rows={4}
                         value={messageBody}
                         onChange={(e) => setMessageBody(e.target.value)}
-                        className="ring-accent mt-1.5 w-full rounded-xl border border-[#27272E] bg-[#0B0B0D] px-3.5 py-2.5 text-sm text-[#F5F5F4] focus:outline-none"
+                        className="ring-accent mt-1.5 w-full rounded-xl border border-[#2D2A2E] bg-[#111112] px-3.5 py-2.5 text-sm text-[#F5F0E8] focus:outline-none"
                       />
                     </div>
 
-                    <div className="rounded-xl border border-[#27272E] bg-[#0B0B0D] p-3.5">
-                      <p className="text-[11px] font-semibold uppercase tracking-wide text-[#71717A]">
+                    <div className="rounded-xl border border-[#2D2A2E] bg-[#111112] p-3.5">
+                      <p className="text-[11px] font-semibold uppercase tracking-wide text-[#7D7672]">
                         Message Preview
                       </p>
-                      <p className="mt-1.5 whitespace-pre-wrap text-sm leading-relaxed text-[#D4D4D8]">
+                      <p className="mt-1.5 whitespace-pre-wrap text-sm leading-relaxed text-[#E8E0D5]">
                         {previewText}
                       </p>
                     </div>
@@ -796,19 +796,19 @@ export function CustomersPage() {
 
                 {/* Active Click-to-Chat Queue */}
                 {activeQueue && (
-                  <div className="rounded-2xl border border-accent-soft bg-[#141417] p-5">
+                  <div className="rounded-2xl border border-accent-soft bg-[#1C1B1D] p-5">
                     <div className="flex items-center justify-between gap-2">
                       <div>
-                        <h3 className="font-display text-base font-bold text-[#F5F5F4]">
+                        <h3 className="font-display text-lg font-semibold text-[#F5F0E8]">
                           Send Queue: {activeQueue.campaign.name}
                         </h3>
-                        <p className="text-xs text-[#A1A1AA] tabular-nums">
+                        <p className="text-xs text-[#AAA4A0] tabular-nums">
                           {activeQueue.campaign.opened_count} / {activeQueue.recipients.length} opened in WhatsApp
                         </p>
                       </div>
                     </div>
 
-                    <ul className="mt-4 divide-y divide-[#27272E]">
+                    <ul className="mt-4 divide-y divide-[#2D2A2E]">
                       {activeQueue.recipients.map((rec) => {
                         const cust = customerMap.get(rec.customer_id);
                         const opened = rec.status === 'opened_in_whatsapp';
@@ -818,9 +818,9 @@ export function CustomersPage() {
                             className="flex flex-wrap items-center justify-between gap-3 py-3"
                           >
                             <div className="min-w-0">
-                              <p className="text-sm font-semibold text-[#F5F5F4]">
+                              <p className="text-sm font-semibold text-[#F5F0E8]">
                                 {cust?.full_name || 'Guest Customer'} ·{' '}
-                                <span className="font-mono text-xs text-[#A1A1AA]">
+                                <span className="font-mono text-xs text-[#AAA4A0]">
                                   {rec.phone_normalized}
                                 </span>
                               </p>
@@ -830,7 +830,7 @@ export function CustomersPage() {
                                     ? 'text-emerald-300'
                                     : rec.status === 'failed'
                                       ? 'text-rose-300'
-                                      : 'text-[#71717A]'
+                                      : 'text-[#7D7672]'
                                 }`}
                               >
                                 {opened
@@ -844,7 +844,7 @@ export function CustomersPage() {
                               type="button"
                               disabled={rec.status === 'failed'}
                               onClick={() => void handleOpenWhatsAppLink(activeQueue.campaign.id, rec)}
-                              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-accent px-3.5 text-xs font-bold text-accent-ink disabled:opacity-40 whitespace-nowrap"
+                              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-accent px-3.5 text-xs font-bold text-copper-ink disabled:opacity-40 whitespace-nowrap"
                             >
                               <ExternalLink className="h-3.5 w-3.5" />
                               {opened ? 'Open Again' : 'Open WhatsApp'}
@@ -859,13 +859,13 @@ export function CustomersPage() {
 
               {/* Recipient Selection Column */}
               <div className="lg:col-span-5">
-                <div className="rounded-2xl border border-[#27272E] bg-[#141417] p-5">
+                <div className="rounded-2xl border border-[#2D2A2E] bg-[#1C1B1D] p-5">
                   <div className="flex items-center justify-between gap-2">
                     <div>
-                      <h3 className="font-display text-sm font-bold text-[#F5F5F4]">
+                      <h3 className="font-display text-sm font-bold text-[#F5F0E8]">
                         Eligible Recipients ({eligibleMessageCustomers.length})
                       </h3>
-                      <p className="text-[11px] text-[#71717A]">
+                      <p className="text-[11px] text-[#7D7672]">
                         {isTransactionalSend
                           ? 'Transactional: all valid phone numbers'
                           : `Promotional: opted-in only (${kpis.optedIn} total)`}
@@ -874,7 +874,7 @@ export function CustomersPage() {
                     <button
                       type="button"
                       onClick={handleSelectAllEligible}
-                      className="text-xs font-semibold text-accent hover:underline whitespace-nowrap"
+                      className="text-xs font-semibold text-copper hover:underline whitespace-nowrap"
                     >
                       {selectedIds.size === eligibleMessageCustomers.length &&
                       eligibleMessageCustomers.length > 0
@@ -884,7 +884,7 @@ export function CustomersPage() {
                   </div>
 
                   {eligibleMessageCustomers.length === 0 ? (
-                    <div className="mt-4 rounded-xl border border-dashed border-[#27272E] p-6 text-center text-xs text-[#71717A]">
+                    <div className="mt-4 rounded-xl border border-dashed border-[#2D2A2E] p-6 text-center text-xs text-[#7D7672]">
                       {isTransactionalSend
                         ? 'No customers with valid Pakistani phone numbers yet.'
                         : 'No customers have opted in to promotional WhatsApp messages yet. Customers can opt in on the checkout page.'}
@@ -900,20 +900,20 @@ export function CustomersPage() {
                               onClick={() => toggleSelectCustomer(c.id)}
                               className={`flex w-full items-center gap-3 rounded-xl border px-3 py-2.5 text-left text-xs transition-colors ${
                                 checked
-                                  ? 'border-accent bg-accent-soft text-[#F5F5F4]'
-                                  : 'border-[#27272E] bg-[#0B0B0D] text-[#A1A1AA] hover:border-[#35353E]'
+                                  ? 'border-accent bg-accent-soft text-[#F5F0E8]'
+                                  : 'border-[#2D2A2E] bg-[#111112] text-[#AAA4A0] hover:border-[#3F393D]'
                               }`}
                             >
                               {checked ? (
-                                <CheckSquare className="h-4 w-4 shrink-0 text-accent" />
+                                <CheckSquare className="h-4 w-4 shrink-0 text-copper" />
                               ) : (
-                                <Square className="h-4 w-4 shrink-0 text-[#52525B]" />
+                                <Square className="h-4 w-4 shrink-0 text-[#665F5B]" />
                               )}
                               <div className="min-w-0 flex-1">
-                                <p className="truncate font-semibold text-[#F5F5F4]">
+                                <p className="truncate font-semibold text-[#F5F0E8]">
                                   {c.full_name || 'Guest Customer'}
                                 </p>
-                                <p className="font-mono text-[11px] text-[#71717A]">
+                                <p className="font-mono text-[11px] text-[#7D7672]">
                                   {c.phone_display} · {c.total_orders} orders
                                 </p>
                               </div>
@@ -928,7 +928,7 @@ export function CustomersPage() {
                     type="button"
                     disabled={creatingCampaign || selectedIds.size === 0}
                     onClick={() => void handlePrepareQueue()}
-                    className="mt-4 flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-accent px-5 text-sm font-bold text-accent-ink transition-colors disabled:opacity-40"
+                    className="mt-4 flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-accent px-5 text-sm font-semibold text-accent-ink transition-colors disabled:opacity-40"
                   >
                     <MessageCircle className="h-4 w-4" />
                     {creatingCampaign
@@ -941,11 +941,11 @@ export function CustomersPage() {
           ) : activeTab === 'campaigns' ? (
             <div className="space-y-3">
               {campaigns.length === 0 ? (
-                <div className="rounded-2xl border border-[#27272E] bg-[#141417] px-6 py-12 text-center">
-                  <p className="font-display text-base font-semibold text-[#F5F5F4]">
+                <div className="rounded-2xl border border-[#2D2A2E] bg-[#1C1B1D] px-6 py-12 text-center">
+                  <p className="font-display text-base font-semibold text-[#F5F0E8]">
                     No campaigns yet
                   </p>
-                  <p className="mt-1 text-sm text-[#71717A]">
+                  <p className="mt-1 text-sm text-[#7D7672]">
                     Prepare your first message batch in the WhatsApp Messages tab.
                   </p>
                 </div>
@@ -956,22 +956,22 @@ export function CustomersPage() {
                   return (
                     <article
                       key={camp.id}
-                      className="overflow-hidden rounded-2xl border border-[#27272E] bg-[#141417]"
+                      className="overflow-hidden rounded-2xl border border-[#2D2A2E] bg-[#1C1B1D]"
                     >
                       <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
                         <div className="min-w-0">
                           <div className="flex flex-wrap items-center gap-2.5">
-                            <h3 className="font-display text-base font-bold text-[#F5F5F4]">
+                            <h3 className="font-display text-lg font-semibold text-[#F5F0E8]">
                               {camp.name}
                             </h3>
-                            <span className="text-xs font-medium text-accent">
+                            <span className="text-xs font-semibold text-copper">
                               {camp.channel === 'cloud_api' ? 'Cloud API' : 'Click-to-Chat'}
                             </span>
                           </div>
-                          <p className="mt-1 line-clamp-1 text-xs text-[#A1A1AA]">
+                          <p className="mt-1 line-clamp-1 text-xs text-[#AAA4A0]">
                             {camp.message_body}
                           </p>
-                          <p className="mt-1 text-xs text-[#71717A] tabular-nums">
+                          <p className="mt-1 text-xs text-[#7D7672] tabular-nums">
                             {formatOrderDateTime(camp.created_at)} · Selected: {camp.total_recipients}{' '}
                             · Opened in WhatsApp: {camp.opened_count} · API Delivered:{' '}
                             {camp.channel === 'cloud_api' ? camp.delivered_count : 'N/A'} · Failed:{' '}
@@ -982,7 +982,7 @@ export function CustomersPage() {
                         <button
                           type="button"
                           onClick={() => void toggleExpandCampaign(camp.id)}
-                          className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-xl border border-[#27272E] bg-[#1C1C21] px-3 text-xs font-medium text-[#F5F5F4]"
+                          className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-xl border border-[#2D2A2E] bg-[#242225] px-3 text-xs font-medium text-[#F5F0E8]"
                         >
                           Recipients
                           {expanded ? (
@@ -994,21 +994,21 @@ export function CustomersPage() {
                       </div>
 
                       {expanded && (
-                        <div className="border-t border-[#27272E] bg-[#0F0F12] px-4 py-3 text-xs">
+                        <div className="border-t border-[#2D2A2E] bg-[#161517] px-4 py-3 text-xs">
                           {recs.length === 0 ? (
-                            <p className="text-[#71717A]">Loading recipients...</p>
+                            <p className="text-[#7D7672]">Loading recipients...</p>
                           ) : (
-                            <ul className="divide-y divide-[#27272E]">
+                            <ul className="divide-y divide-[#2D2A2E]">
                               {recs.map((rec) => (
                                 <li
                                   key={rec.id}
                                   className="flex flex-wrap items-center justify-between gap-2 py-2"
                                 >
                                   <div>
-                                    <span className="font-mono text-[#F5F5F4]">
+                                    <span className="font-mono text-[#F5F0E8]">
                                       {rec.phone_normalized}
                                     </span>
-                                    <span className="ml-2 text-[#A1A1AA]">
+                                    <span className="ml-2 text-[#AAA4A0]">
                                       {rec.status.replace(/_/g, ' ')}
                                     </span>
                                   </div>
@@ -1016,7 +1016,7 @@ export function CustomersPage() {
                                     <button
                                       type="button"
                                       onClick={() => void handleOpenWhatsAppLink(camp.id, rec)}
-                                      className="inline-flex items-center gap-1 font-semibold text-accent hover:underline"
+                                      className="inline-flex items-center gap-1 font-semibold text-copper hover:underline"
                                     >
                                       <ExternalLink className="h-3 w-3" />
                                       Open WhatsApp
@@ -1039,7 +1039,7 @@ export function CustomersPage() {
                 <button
                   type="button"
                   onClick={() => openTemplateModal()}
-                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-accent px-4 text-xs font-bold text-accent-ink"
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-accent px-4 text-xs font-bold text-copper-ink"
                 >
                   <Plus className="h-4 w-4" />
                   New Template
@@ -1050,17 +1050,17 @@ export function CustomersPage() {
                 {templates.map((tpl) => (
                   <article
                     key={tpl.id}
-                    className="flex flex-col rounded-2xl border border-[#27272E] bg-[#141417] p-5"
+                    className="flex flex-col rounded-2xl border border-[#2D2A2E] bg-[#1C1B1D] p-5"
                   >
                     <div className="flex items-start justify-between gap-3">
                       <div>
-                        <h3 className="font-display text-base font-bold text-[#F5F5F4]">
+                        <h3 className="font-display text-lg font-semibold text-[#F5F0E8]">
                           {tpl.title}
                         </h3>
-                        <p className="mt-0.5 text-xs text-[#71717A]">
+                        <p className="mt-0.5 text-xs text-[#7D7672]">
                           {TEMPLATE_CATEGORIES.find((c) => c.value === tpl.category)?.label || tpl.category}
                           {' · '}
-                          <span className={tpl.is_transactional ? 'text-sky-300' : 'text-accent'}>
+                          <span className={tpl.is_transactional ? 'text-copper' : 'text-copper'}>
                             {tpl.is_transactional ? 'Transactional' : 'Promotional (Opt-In Only)'}
                           </span>
                         </p>
@@ -1070,7 +1070,7 @@ export function CustomersPage() {
                           type="button"
                           onClick={() => openTemplateModal(tpl)}
                           aria-label={`Edit ${tpl.title}`}
-                          className="flex h-8 w-8 items-center justify-center rounded-lg text-[#A1A1AA] hover:bg-[#1C1C21] hover:text-[#F5F5F4]"
+                          className="flex h-8 w-8 items-center justify-center rounded-lg text-[#AAA4A0] hover:bg-[#242225] hover:text-[#F5F0E8]"
                         >
                           <Pencil className="h-4 w-4" />
                         </button>
@@ -1078,14 +1078,14 @@ export function CustomersPage() {
                           type="button"
                           onClick={() => setDeletingTpl(tpl)}
                           aria-label={`Delete ${tpl.title}`}
-                          className="flex h-8 w-8 items-center justify-center rounded-lg text-[#A1A1AA] hover:bg-rose-500/15 hover:text-rose-300"
+                          className="flex h-8 w-8 items-center justify-center rounded-lg text-[#AAA4A0] hover:bg-rose-500/15 hover:text-rose-300"
                         >
                           <Trash2 className="h-4 w-4" />
                         </button>
                       </div>
                     </div>
 
-                    <p className="mt-3 flex-1 whitespace-pre-wrap text-sm leading-relaxed text-[#A1A1AA]">
+                    <p className="mt-3 flex-1 whitespace-pre-wrap text-sm leading-relaxed text-[#AAA4A0]">
                       {tpl.body}
                     </p>
 
@@ -1095,7 +1095,7 @@ export function CustomersPage() {
                         handleSelectTemplate(tpl.id);
                         setActiveTab('messages');
                       }}
-                      className="mt-4 inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border border-accent-soft bg-accent-soft px-4 text-xs font-bold text-accent"
+                      className="mt-4 inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border border-copper-soft bg-copper-soft px-4 text-xs font-bold text-copper"
                     >
                       <MessageCircle className="h-3.5 w-3.5" />
                       Use in Composer
@@ -1111,41 +1111,41 @@ export function CustomersPage() {
       {/* Template Modal */}
       {tplModalOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
           role="dialog"
           aria-modal="true"
         >
-          <div className="w-full max-w-lg rounded-2xl border border-[#27272E] bg-[#141417] shadow-2xl">
-            <div className="flex items-center justify-between border-b border-[#27272E] px-6 py-4">
-              <h2 className="font-display text-lg font-bold text-[#F5F5F4]">
+          <div className="w-full max-w-lg rounded-2xl border border-[#2D2A2E] bg-[#1C1B1D] shadow-2xl">
+            <div className="flex items-center justify-between border-b border-[#2D2A2E] px-6 py-4">
+              <h2 className="font-display text-xl font-semibold text-[#F5F0E8]">
                 {editingTpl ? 'Edit Template' : 'New WhatsApp Template'}
               </h2>
               <button
                 type="button"
                 onClick={() => setTplModalOpen(false)}
-                className="rounded-lg p-1.5 text-[#A1A1AA] hover:bg-[#1C1C21]"
+                className="rounded-lg p-1.5 text-[#AAA4A0] hover:bg-[#242225]"
               >
                 <X className="h-5 w-5" />
               </button>
             </div>
             <form onSubmit={handleSaveTemplate} className="space-y-4 px-6 py-5">
               <div>
-                <label className="block text-sm font-medium text-[#D4D4D8]">Template Title *</label>
+                <label className="block text-sm font-medium text-[#E8E0D5]">Template Title *</label>
                 <input
                   type="text"
                   required
                   value={tplTitle}
                   onChange={(e) => setTplTitle(e.target.value)}
-                  className="ring-accent mt-1 min-h-[42px] w-full rounded-xl border border-[#27272E] bg-[#0B0B0D] px-3.5 text-sm text-[#F5F5F4] focus:outline-none"
+                  className="ring-accent mt-1 min-h-[42px] w-full rounded-xl border border-[#2D2A2E] bg-[#111112] px-3.5 text-sm text-[#F5F0E8] focus:outline-none"
                 />
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-[#D4D4D8]">Category</label>
+                <label className="block text-sm font-medium text-[#E8E0D5]">Category</label>
                 <select
                   value={tplCategory}
                   onChange={(e) => setTplCategory(e.target.value as WhatsAppTemplateCategory)}
-                  className="ring-accent mt-1 min-h-[42px] w-full rounded-xl border border-[#27272E] bg-[#0B0B0D] px-3 text-sm text-[#F5F5F4] focus:outline-none"
+                  className="ring-accent mt-1 min-h-[42px] w-full rounded-xl border border-[#2D2A2E] bg-[#111112] px-3 text-sm text-[#F5F0E8] focus:outline-none"
                 >
                   {TEMPLATE_CATEGORIES.map((c) => (
                     <option key={c.value} value={c.value}>
@@ -1156,39 +1156,39 @@ export function CustomersPage() {
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-[#D4D4D8]">Message Body *</label>
+                <label className="block text-sm font-medium text-[#E8E0D5]">Message Body *</label>
                 <textarea
                   rows={4}
                   required
                   value={tplBody}
                   onChange={(e) => setTplBody(e.target.value)}
                   placeholder="Use {customer_name}, {restaurant_name}, {last_order}, {order_number}"
-                  className="ring-accent mt-1 w-full rounded-xl border border-[#27272E] bg-[#0B0B0D] px-3.5 py-2.5 text-sm text-[#F5F5F4] placeholder:text-[#71717A] focus:outline-none"
+                  className="ring-accent mt-1 w-full rounded-xl border border-[#2D2A2E] bg-[#111112] px-3.5 py-2.5 text-sm text-[#F5F0E8] placeholder:text-[#7D7672] focus:outline-none"
                 />
               </div>
 
-              <label className="flex items-center gap-2 text-xs text-[#A1A1AA]">
+              <label className="flex items-center gap-2 text-xs text-[#AAA4A0]">
                 <input
                   type="checkbox"
                   checked={tplTransactional}
                   onChange={(e) => setTplTransactional(e.target.checked)}
-                  className="h-4 w-4 rounded border-[#35353E] accent-[var(--accent)]"
+                  className="h-4 w-4 rounded border-[#3F393D] accent-[var(--accent)]"
                 />
                 Transactional order message (not promotional marketing)
               </label>
 
-              <div className="flex justify-end gap-2.5 border-t border-[#27272E] pt-4">
+              <div className="flex justify-end gap-2.5 border-t border-[#2D2A2E] pt-4">
                 <button
                   type="button"
                   onClick={() => setTplModalOpen(false)}
-                  className="min-h-[40px] rounded-xl border border-[#35353E] bg-[#1C1C21] px-4 text-xs font-medium text-[#F5F5F4]"
+                  className="min-h-[40px] rounded-xl border border-[#3F393D] bg-[#242225] px-4 text-xs font-medium text-[#F5F0E8]"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={savingTpl}
-                  className="min-h-[40px] rounded-xl bg-accent px-5 text-xs font-bold text-accent-ink disabled:opacity-50"
+                  className="min-h-[40px] rounded-xl bg-accent px-5 text-xs font-bold text-copper-ink disabled:opacity-50"
                 >
                   {savingTpl ? 'Saving...' : 'Save Template'}
                 </button>

@@ -93,7 +93,6 @@ export function CheckoutPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Optional real Cloudflare Turnstile integration when VITE_TURNSTILE_SITE_KEY is configured
   useEffect(() => {
     if (!TURNSTILE_SITE_KEY || items.length === 0 || !turnstileContainerRef.current) return;
 
@@ -169,7 +168,6 @@ export function CheckoutPage() {
     if (inFlightRef.current || submitting) return;
     setErrorMessage(null);
 
-    // Anti-bot honeypot & instant-submission guard
     if (honeypot.trim().length > 0) {
       setErrorMessage('Submission could not be verified. Please refresh and try again.');
       return;
@@ -253,7 +251,6 @@ export function CheckoutPage() {
       });
     } catch (err) {
       setErrorMessage(getReadableError(err, 'Failed to place order. Please try again.'));
-      // Reset Turnstile token if present
       const win = window as TurnstileWindow;
       if (turnstileWidgetIdRef.current && win.turnstile) {
         try {
@@ -270,27 +267,27 @@ export function CheckoutPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#0B0B0D] pb-16 text-[#F5F5F4]">
+    <div className="min-h-screen bg-[#111112] pb-16 text-[#F5F0E8]">
       <CustomerHeader
         restaurantName={restaurantName}
         logoUrl={settings?.logo_url ?? branding.logoUrl}
         showCartButton={false}
       />
 
-      <main className="mx-auto max-w-4xl px-4 pt-6 sm:px-6 sm:pt-8">
+      <main className="mx-auto max-w-4xl px-4 pt-7 sm:px-6 sm:pt-10">
         <Link
           to={backMenuUrl}
-          className="inline-flex min-h-[40px] items-center gap-1.5 text-sm font-medium text-[#A1A1AA] transition-colors hover:text-[#F5F5F4]"
+          className="inline-flex min-h-[40px] items-center gap-1.5 text-sm font-medium text-[#AAA4A0] transition-colors hover:text-[#F5F0E8]"
         >
           <ArrowLeft className="h-4 w-4" />
           Back to Menu
         </Link>
 
-        <h1 className="mt-3 font-display text-3xl font-bold tracking-tight text-[#F5F5F4]">
-          Checkout
+        <h1 className="mt-3 font-display text-3xl font-semibold tracking-tight text-[#F5F0E8] sm:text-4xl">
+          Confirm Your Order
         </h1>
-        <p className="mt-1 text-sm text-[#A1A1AA]">
-          Confirm your order details. Payment is collected in cash.
+        <p className="mt-1.5 text-sm text-[#AAA4A0]">
+          Review your table selection and guest details. Payment is collected in cash.
         </p>
 
         {!isSupabaseConfigured ? (
@@ -298,26 +295,26 @@ export function CheckoutPage() {
             <SupabaseNotice audience="customer" />
           </div>
         ) : items.length === 0 ? (
-          <div className="mt-8 rounded-2xl border border-[#27272E] bg-[#141417] p-10 text-center">
-            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-accent-soft text-accent">
-              <ShoppingBag className="h-6 w-6" />
+          <div className="mt-8 rounded-xl border border-[#2D2A2E] bg-[#1C1B1D] p-10 text-center">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-lg border border-[#C58B68]/30 bg-[#C58B68]/10 text-[#C58B68]">
+              <ShoppingBag className="h-5 w-5" />
             </div>
-            <h2 className="mt-4 font-display text-xl font-bold text-[#F5F5F4]">
-              Your cart is empty
+            <h2 className="mt-4 font-display text-2xl font-semibold text-[#F5F0E8]">
+              Your order is empty
             </h2>
-            <p className="mt-1 text-sm text-[#A1A1AA]">
-              Add dishes from the menu before checking out.
+            <p className="mt-1.5 text-sm text-[#AAA4A0]">
+              Select dishes from tonight&apos;s menu before checking out.
             </p>
             <Link
               to={backMenuUrl}
-              className="mt-6 inline-flex min-h-[44px] items-center rounded-xl bg-accent px-6 py-2.5 text-sm font-semibold text-accent-ink"
+              className="bg-accent mt-6 inline-flex min-h-[44px] items-center rounded-lg px-6 py-2.5 text-sm font-semibold text-accent-ink"
             >
               Browse Menu
             </Link>
           </div>
         ) : (
-          <form onSubmit={handleSubmit} className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-12">
-            {/* Hidden anti-bot honeypot field */}
+          <form onSubmit={handleSubmit} className="mt-7 grid grid-cols-1 gap-6 lg:grid-cols-12">
+            {/* Hidden honeypot */}
             <div aria-hidden="true" className="hidden">
               <label htmlFor="website_url">Website</label>
               <input
@@ -332,26 +329,25 @@ export function CheckoutPage() {
             </div>
 
             {/* Left Form Column */}
-            <div className="space-y-5 lg:col-span-7">
-              {/* Order Type */}
-              <section className="rounded-2xl border border-[#27272E] bg-[#141417] p-5 sm:p-6">
-                <h2 className="font-display text-base font-bold text-[#F5F5F4]">Order Type</h2>
-                <div className="mt-3.5 grid grid-cols-2 gap-3">
+            <div className="space-y-6 lg:col-span-7">
+              <section className="rounded-xl border border-[#2D2A2E] bg-[#1C1B1D] p-5 sm:p-6">
+                <h2 className="font-display text-lg font-semibold text-[#F5F0E8]">Service Type</h2>
+                <div className="mt-4 grid grid-cols-2 gap-3">
                   <button
                     type="button"
                     disabled={settings ? !settings.dine_in_enabled : false}
                     onClick={() => setOrderType('dine_in')}
-                    className={`flex min-h-[58px] flex-col items-start justify-center rounded-xl border px-4 py-2.5 text-left transition-colors disabled:opacity-45 ${
+                    className={`flex min-h-[60px] flex-col items-start justify-center rounded-lg border px-4 py-2.5 text-left transition-colors disabled:opacity-45 ${
                       orderType === 'dine_in'
-                        ? 'border-accent bg-accent-soft text-[#F5F5F4]'
-                        : 'border-[#27272E] bg-[#0B0B0D] text-[#A1A1AA] hover:border-[#35353E]'
+                        ? 'border-[#C58B68]/60 bg-[#7A263A]/20 text-[#F5F0E8]'
+                        : 'border-[#2D2A2E] bg-[#111112] text-[#AAA4A0] hover:border-[#3F393D]'
                     }`}
                   >
                     <span className="inline-flex items-center gap-1.5 text-sm font-semibold">
-                      <UtensilsCrossed className="h-4 w-4 text-accent" />
+                      <UtensilsCrossed className="h-4 w-4 text-[#C58B68]" />
                       Dine In
                     </span>
-                    <span className="mt-0.5 text-xs text-[#A1A1AA]">
+                    <span className="mt-0.5 text-xs text-[#AAA4A0]">
                       {tableCode ? `Table ${tableCode}` : 'Requires table QR'}
                     </span>
                   </button>
@@ -360,45 +356,45 @@ export function CheckoutPage() {
                     type="button"
                     disabled={settings ? !settings.takeaway_enabled : false}
                     onClick={() => setOrderType('takeaway')}
-                    className={`flex min-h-[58px] flex-col items-start justify-center rounded-xl border px-4 py-2.5 text-left transition-colors disabled:opacity-45 ${
+                    className={`flex min-h-[60px] flex-col items-start justify-center rounded-lg border px-4 py-2.5 text-left transition-colors disabled:opacity-45 ${
                       orderType === 'takeaway'
-                        ? 'border-accent bg-accent-soft text-[#F5F5F4]'
-                        : 'border-[#27272E] bg-[#0B0B0D] text-[#A1A1AA] hover:border-[#35353E]'
+                        ? 'border-[#C58B68]/60 bg-[#7A263A]/20 text-[#F5F0E8]'
+                        : 'border-[#2D2A2E] bg-[#111112] text-[#AAA4A0] hover:border-[#3F393D]'
                     }`}
                   >
                     <span className="inline-flex items-center gap-1.5 text-sm font-semibold">
-                      <ShoppingBag className="h-4 w-4 text-accent" />
+                      <ShoppingBag className="h-4 w-4 text-[#C58B68]" />
                       Takeaway
                     </span>
-                    <span className="mt-0.5 text-xs text-[#A1A1AA]">Pick up at counter</span>
+                    <span className="mt-0.5 text-xs text-[#AAA4A0]">Pick up at counter</span>
                   </button>
                 </div>
 
                 {orderType === 'dine_in' && (
                   <div className="mt-4 space-y-3">
-                    <div className="rounded-xl border border-[#27272E] bg-[#0B0B0D] px-4 py-3 text-sm">
+                    <div className="rounded-lg border border-[#2D2A2E] bg-[#111112] px-4 py-3 text-sm">
                       {tableCode ? (
-                        <p className="text-[#D4D4D8]">
-                          Assigned to <span className="font-semibold text-accent">Table {tableCode}</span> from your QR scan.
+                        <p className="text-[#F5F0E8]">
+                          Assigned to <span className="font-mono font-semibold text-[#C58B68]">Table {tableCode}</span> from your QR scan.
                         </p>
                       ) : (
-                        <p className="text-rose-300">
+                        <p className="text-rose-200">
                           No table QR code detected. Scan the QR code on your table or select Takeaway.
                         </p>
                       )}
                     </div>
 
                     {requireTablePin && (
-                      <div className="rounded-xl border border-accent-soft bg-[#0B0B0D] p-4">
+                      <div className="rounded-lg border border-[#C58B68]/35 bg-[#111112] p-4">
                         <label
                           htmlFor="table-pin"
-                          className="flex items-center gap-2 text-sm font-semibold text-[#F5F5F4]"
+                          className="flex items-center gap-2 text-sm font-semibold text-[#F5F0E8]"
                         >
-                          <KeyRound className="h-4 w-4 text-accent" />
+                          <KeyRound className="h-4 w-4 text-[#C58B68]" />
                           Table Verification PIN *
                         </label>
-                        <p className="mt-1 text-xs text-[#A1A1AA]">
-                          Ask your server for today&apos;s dine-in PIN to confirm you are seated at the restaurant.
+                        <p className="mt-1 text-xs text-[#AAA4A0]">
+                          Ask your server for tonight&apos;s dine-in PIN to confirm your table order.
                         </p>
                         <input
                           id="table-pin"
@@ -411,7 +407,7 @@ export function CheckoutPage() {
                           value={tablePin}
                           onChange={(e) => setTablePin(e.target.value)}
                           placeholder="Enter server PIN"
-                          className="ring-accent mt-2.5 min-h-[44px] w-full rounded-xl border border-[#27272E] bg-[#141417] px-3.5 font-mono text-sm tracking-widest text-[#F5F5F4] placeholder:font-sans placeholder:tracking-normal placeholder:text-[#71717A] focus:outline-none"
+                          className="ring-accent mt-2.5 min-h-[44px] w-full rounded-lg border border-[#2D2A2E] bg-[#1C1B1D] px-3.5 font-mono text-sm tracking-widest text-[#F5F0E8] placeholder:font-sans placeholder:tracking-normal placeholder:text-[#7D7672] focus:outline-none"
                         />
                       </div>
                     )}
@@ -419,18 +415,14 @@ export function CheckoutPage() {
                 )}
               </section>
 
-              {/* Customer Details */}
-              <section className="rounded-2xl border border-[#27272E] bg-[#141417] p-5 sm:p-6">
-                <h2 className="font-display text-base font-bold text-[#F5F5F4]">
-                  Customer Information
+              <section className="rounded-xl border border-[#2D2A2E] bg-[#1C1B1D] p-5 sm:p-6">
+                <h2 className="font-display text-lg font-semibold text-[#F5F0E8]">
+                  Guest Information
                 </h2>
 
                 <div className="mt-4 space-y-4">
                   <div>
-                    <label
-                      htmlFor="checkout-name"
-                      className="block text-sm font-medium text-[#D4D4D8]"
-                    >
+                    <label htmlFor="checkout-name" className="block text-sm font-medium text-[#F5F0E8]">
                       Full Name {orderType === 'takeaway' ? '*' : '(optional)'}
                     </label>
                     <input
@@ -441,15 +433,12 @@ export function CheckoutPage() {
                       value={customerName}
                       onChange={(e) => setCustomerName(e.target.value)}
                       placeholder="e.g. Hamza Siddiqui"
-                      className="ring-accent mt-1.5 min-h-[46px] w-full rounded-xl border border-[#27272E] bg-[#0B0B0D] px-3.5 text-sm text-[#F5F5F4] placeholder:text-[#71717A] focus:outline-none"
+                      className="ring-accent mt-1.5 min-h-[46px] w-full rounded-lg border border-[#2D2A2E] bg-[#111112] px-3.5 text-sm text-[#F5F0E8] placeholder:text-[#7D7672] focus:outline-none"
                     />
                   </div>
 
                   <div>
-                    <label
-                      htmlFor="checkout-phone"
-                      className="block text-sm font-medium text-[#D4D4D8]"
-                    >
+                    <label htmlFor="checkout-phone" className="block text-sm font-medium text-[#F5F0E8]">
                       Mobile Number {orderType === 'takeaway' ? '*' : '(optional)'}
                     </label>
                     <input
@@ -461,19 +450,16 @@ export function CheckoutPage() {
                       value={customerPhone}
                       onChange={(e) => setCustomerPhone(e.target.value)}
                       placeholder="03XXXXXXXXX"
-                      className="ring-accent mt-1.5 min-h-[46px] w-full rounded-xl border border-[#27272E] bg-[#0B0B0D] px-3.5 text-sm text-[#F5F5F4] placeholder:text-[#71717A] tabular-nums focus:outline-none"
+                      className="ring-accent mt-1.5 min-h-[46px] w-full rounded-lg border border-[#2D2A2E] bg-[#111112] px-3.5 font-mono text-sm text-[#F5F0E8] placeholder:font-sans placeholder:text-[#7D7672] tabular-nums focus:outline-none"
                     />
-                    <p className="mt-1 text-xs text-[#71717A]">
+                    <p className="mt-1 text-xs text-[#7D7672]">
                       Pakistani mobile format: 11 digits starting with 03 (e.g. 03001234567).
                     </p>
                   </div>
 
                   <div>
-                    <label
-                      htmlFor="checkout-notes"
-                      className="block text-sm font-medium text-[#D4D4D8]"
-                    >
-                      Order Instructions (optional)
+                    <label htmlFor="checkout-notes" className="block text-sm font-medium text-[#F5F0E8]">
+                      Kitchen Instructions (optional)
                     </label>
                     <textarea
                       id="checkout-notes"
@@ -481,21 +467,20 @@ export function CheckoutPage() {
                       maxLength={500}
                       value={specialInstructions}
                       onChange={(e) => setSpecialInstructions(e.target.value)}
-                      placeholder="Allergies, serving preference, extra cutlery..."
-                      className="ring-accent mt-1.5 w-full rounded-xl border border-[#27272E] bg-[#0B0B0D] px-3.5 py-2.5 text-sm text-[#F5F5F4] placeholder:text-[#71717A] focus:outline-none"
+                      placeholder="Allergies, spice preference, extra cutlery..."
+                      className="ring-accent mt-1.5 w-full rounded-lg border border-[#2D2A2E] bg-[#111112] px-3.5 py-2.5 text-sm text-[#F5F0E8] placeholder:text-[#7D7672] focus:outline-none"
                     />
                   </div>
 
-                  {/* Separate Optional Marketing Consent Checkbox (never pre-checked) */}
-                  <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-[#27272E] bg-[#0B0B0D] px-4 py-3 text-xs leading-relaxed text-[#A1A1AA] transition-colors hover:border-[#35353E]">
+                  <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-[#2D2A2E] bg-[#111112] px-4 py-3 text-xs leading-relaxed text-[#AAA4A0] transition-colors hover:border-[#3F393D]">
                     <input
                       type="checkbox"
                       checked={marketingOptIn}
                       onChange={(e) => setMarketingOptIn(e.target.checked)}
-                      className="mt-0.5 h-4 w-4 shrink-0 rounded border-[#35353E] bg-[#141417] accent-[var(--accent)]"
+                      className="mt-0.5 h-4 w-4 shrink-0 rounded border-[#3F393D] bg-[#1C1B1D] accent-[#7A263A]"
                     />
                     <span>
-                      <strong className="font-medium text-[#F5F5F4]">
+                      <strong className="font-medium text-[#F5F0E8]">
                         Optional WhatsApp Updates:
                       </strong>{' '}
                       Send me occasional offers, new menu announcements, and festive greetings from{' '}
@@ -505,16 +490,15 @@ export function CheckoutPage() {
                 </div>
               </section>
 
-              {/* Payment Method */}
-              <section className="rounded-2xl border border-[#27272E] bg-[#141417] p-5 sm:p-6">
-                <h2 className="font-display text-base font-bold text-[#F5F5F4]">
+              <section className="rounded-xl border border-[#2D2A2E] bg-[#1C1B1D] p-5 sm:p-6">
+                <h2 className="font-display text-lg font-semibold text-[#F5F0E8]">
                   Payment Method
                 </h2>
-                <div className="mt-3 flex items-center gap-3 rounded-xl border border-accent-soft bg-accent-soft px-4 py-3.5">
-                  <Banknote className="h-5 w-5 text-accent" />
+                <div className="mt-3 flex items-center gap-3 rounded-lg border border-[#C58B68]/30 bg-[#111112] px-4 py-3.5">
+                  <Banknote className="h-5 w-5 text-[#C58B68]" />
                   <div>
-                    <p className="text-sm font-semibold text-[#F5F5F4]">Cash</p>
-                    <p className="text-xs text-[#A1A1AA]">
+                    <p className="text-sm font-semibold text-[#F5F0E8]">Cash</p>
+                    <p className="text-xs text-[#AAA4A0]">
                       {orderType === 'dine_in'
                         ? 'Pay your server at the table or counter.'
                         : 'Pay upon pickup at the counter.'}
@@ -526,32 +510,32 @@ export function CheckoutPage() {
 
             {/* Right Summary Column */}
             <aside className="lg:col-span-5">
-              <div className="sticky top-24 rounded-2xl border border-[#27272E] bg-[#141417] p-5 sm:p-6">
-                <h2 className="font-display text-base font-bold text-[#F5F5F4]">
-                  Order Summary
+              <div className="sticky top-24 rounded-xl border border-[#2D2A2E] bg-[#1C1B1D] p-5 sm:p-6">
+                <h2 className="font-display text-lg font-semibold text-[#F5F0E8]">
+                  Order Ledger
                 </h2>
 
-                <ul className="mt-4 divide-y divide-[#27272E]">
+                <ul className="mt-4 divide-y divide-[#2D2A2E]">
                   {items.map((item) => (
                     <li key={item.cart_key} className="py-3 first:pt-0">
                       <div className="flex items-start justify-between gap-3 text-sm">
                         <div className="min-w-0">
-                          <p className="font-medium text-[#F5F5F4]">
-                            <span className="tabular-nums text-accent">{item.quantity}×</span>{' '}
+                          <p className="font-medium text-[#F5F0E8]">
+                            <span className="font-mono text-[#C58B68] tabular-nums">{item.quantity}×</span>{' '}
                             {item.name}
                           </p>
                           {item.selected_options.length > 0 && (
-                            <p className="mt-0.5 text-xs text-[#A1A1AA]">
+                            <p className="mt-0.5 text-xs text-[#AAA4A0]">
                               {item.selected_options.map((o) => o.label).join(' · ')}
                             </p>
                           )}
                           {item.special_instructions && (
-                            <p className="mt-0.5 text-xs italic text-[#71717A]">
+                            <p className="mt-0.5 text-xs italic text-[#7D7672]">
                               “{item.special_instructions}”
                             </p>
                           )}
                         </div>
-                        <span className="shrink-0 font-medium text-[#F5F5F4] tabular-nums">
+                        <span className="shrink-0 font-mono font-medium text-[#F5F0E8] tabular-nums">
                           {formatPKR((item.unit_price + item.options_price_delta) * item.quantity)}
                         </span>
                       </div>
@@ -559,45 +543,44 @@ export function CheckoutPage() {
                   ))}
                 </ul>
 
-                <div className="mt-4 space-y-2 border-t border-[#27272E] pt-4 text-sm">
-                  <div className="flex justify-between text-[#A1A1AA]">
+                <div className="mt-4 space-y-2 border-t border-[#2D2A2E] pt-4 text-sm">
+                  <div className="flex justify-between text-[#AAA4A0]">
                     <span>Subtotal</span>
-                    <span className="tabular-nums text-[#F5F5F4]">{formatPKR(subtotal)}</span>
+                    <span className="font-mono text-[#F5F0E8] tabular-nums">{formatPKR(subtotal)}</span>
                   </div>
                   {taxPercent > 0 && (
-                    <div className="flex justify-between text-[#A1A1AA]">
+                    <div className="flex justify-between text-[#AAA4A0]">
                       <span>Tax ({taxPercent}%)</span>
-                      <span className="tabular-nums text-[#F5F5F4]">{formatPKR(totals.taxAmount)}</span>
+                      <span className="font-mono text-[#F5F0E8] tabular-nums">{formatPKR(totals.taxAmount)}</span>
                     </div>
                   )}
                   {servicePercent > 0 && (
-                    <div className="flex justify-between text-[#A1A1AA]">
+                    <div className="flex justify-between text-[#AAA4A0]">
                       <span>Service Charge ({servicePercent}%)</span>
-                      <span className="tabular-nums text-[#F5F5F4]">{formatPKR(totals.serviceAmount)}</span>
+                      <span className="font-mono text-[#F5F0E8] tabular-nums">{formatPKR(totals.serviceAmount)}</span>
                     </div>
                   )}
-                  <div className="flex justify-between border-t border-[#27272E] pt-2.5 text-base font-bold text-[#F5F5F4]">
-                    <span>Total Amount</span>
-                    <span className="tabular-nums text-accent">{formatPKR(totals.grandTotal)}</span>
+                  <div className="flex justify-between border-t border-[#2D2A2E] pt-3 text-base font-semibold text-[#F5F0E8]">
+                    <span className="font-display text-lg">Total Due</span>
+                    <span className="font-mono text-[#C58B68] tabular-nums">{formatPKR(totals.grandTotal)}</span>
                   </div>
                 </div>
 
-                {/* Real Turnstile Widget slot when configured */}
                 {TURNSTILE_SITE_KEY && (
-                  <div className="mt-4 flex justify-center rounded-xl border border-[#27272E] bg-[#0B0B0D] p-3">
+                  <div className="mt-4 flex justify-center rounded-lg border border-[#2D2A2E] bg-[#111112] p-3">
                     <div ref={turnstileContainerRef} />
                   </div>
                 )}
 
-                <div className="mt-3 flex items-start gap-2 text-xs text-[#71717A]">
-                  <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent" />
+                <div className="mt-4 flex items-start gap-2 text-xs text-[#7D7672]">
+                  <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#C58B68]" />
                   <span>
                     Prices, taxes, table codes, and rate limits are verified securely by the server.
                   </span>
                 </div>
 
                 {errorMessage && (
-                  <div className="mt-4 flex items-start gap-2 rounded-xl border border-rose-500/35 bg-rose-500/10 p-3 text-sm text-rose-200">
+                  <div className="mt-4 flex items-start gap-2 rounded-lg border border-[#7A263A]/60 bg-[#7A263A]/20 p-3 text-sm text-rose-200">
                     <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
                     <span>{errorMessage}</span>
                   </div>
@@ -611,7 +594,7 @@ export function CheckoutPage() {
                     (orderType === 'dine_in' && !tableCode) ||
                     (settings ? !settings.is_accepting_orders : false)
                   }
-                  className="mt-5 flex min-h-[50px] w-full items-center justify-center rounded-xl bg-accent px-5 py-3 text-sm font-bold text-accent-ink transition-colors disabled:cursor-not-allowed disabled:opacity-40"
+                  className="bg-accent mt-5 flex min-h-[50px] w-full items-center justify-center rounded-lg px-5 py-3 text-sm font-semibold text-accent-ink transition-colors disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   {submitting
                     ? 'Placing Order...'

@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import {
-  BellRing,
+  AlertCircle,
+  ArrowRight,
   Clock,
   MapPin,
   Phone,
@@ -9,19 +10,16 @@ import {
   Search,
   ShoppingBag,
   Star,
-  AlertCircle,
-  CheckCircle2,
-  Loader2,
-  ExternalLink,
 } from 'lucide-react';
 import { fetchRestaurantAndMenu, type MenuBundle } from '../services/menuService';
-import { requestWaiterCall } from '../services/featureService';
+import { getActiveDineInOrder, type ActiveDineInOrderRef } from '../services/featureService';
 import { isSupabaseConfigured } from '../services/supabase';
 import { DEFAULT_RESTAURANT_SLUG, formatPKR } from '../lib/format';
 import { useCart } from '../context/CartContext';
 import { useToast } from '../context/ToastContext';
 import { useBranding } from '../context/BrandingContext';
 import { CustomerHeader } from '../components/customer/CustomerHeader';
+import { CallWaiterButton } from '../components/customer/CallWaiterButton';
 import { CartDrawer } from '../components/customer/CartDrawer';
 import { ItemDetailsModal } from '../components/customer/ItemDetailsModal';
 import { MenuSkeletonGrid } from '../components/ui/LoadingSkeleton';
@@ -47,18 +45,17 @@ export function MenuPage() {
   const [cartOpen, setCartOpen] = useState(false);
   const [selectedItem, setSelectedItem] = useState<MenuItem | null>(null);
 
-  // One-tap Call Waiter state
-  const [callingWaiter, setCallingWaiter] = useState(false);
-  const [waiterCooldown, setWaiterCooldown] = useState(0);
-  const [waiterNotified, setWaiterNotified] = useState(false);
+  // Active dine-in order ref for associating Call Waiter requests with the guest's order
+  const [activeOrderRef, setActiveOrderRef] = useState<ActiveDineInOrderRef | null>(null);
 
   useEffect(() => {
-    if (waiterCooldown <= 0) return;
-    const timer = window.setInterval(() => {
-      setWaiterCooldown((prev) => Math.max(0, prev - 1));
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, [waiterCooldown]);
+    const code = bundle?.activeTable?.table_code;
+    if (!code) {
+      setActiveOrderRef(null);
+      return;
+    }
+    setActiveOrderRef(getActiveDineInOrder(code));
+  }, [bundle?.activeTable?.table_code]);
 
   useEffect(() => {
     let active = true;
@@ -87,29 +84,6 @@ export function MenuPage() {
       active = false;
     };
   }, [effectiveSlug, tableParam, setTableCode, applySettings]);
-
-  const handleCallWaiter = async () => {
-    if (!bundle?.activeTable || callingWaiter || waiterCooldown > 0) return;
-    setCallingWaiter(true);
-    try {
-      const res = await requestWaiterCall(bundle.activeTable.table_code, bundle.restaurant.slug);
-      setWaiterNotified(true);
-      setWaiterCooldown(res.cooldown_seconds || 90);
-      showToast(
-        `Waiter notified for Table ${bundle.activeTable.table_code}. Someone will be right with you.`,
-        'success'
-      );
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Unable to call waiter right now.';
-      showToast(msg, 'error');
-      const secMatch = msg.match(/(\d+)\s*seconds/i);
-      if (secMatch) {
-        setWaiterCooldown(Number(secMatch[1]) || 60);
-      }
-    } finally {
-      setCallingWaiter(false);
-    }
-  };
 
   const handleQuickAdd = (item: MenuItem) => {
     if (!item.is_available) return;
@@ -232,36 +206,36 @@ export function MenuPage() {
                 Explore Menu
               </a>
 
-              {/* Prominent One-Tap Call Waiter Button (Dine-In Only) */}
-              {activeTable && waiterCallsEnabled && (
-                <button
-                  type="button"
-                  onClick={() => void handleCallWaiter()}
-                  disabled={callingWaiter || waiterCooldown > 0}
-                  className={`inline-flex items-center gap-2 rounded-xl border px-5 py-2.5 text-sm font-medium transition ${
-                    waiterCooldown > 0
-                      ? 'border-[#C8DFC6] bg-[#FFFFFF] text-[#244B32]'
-                      : 'border-[#244B32] bg-[#244B32] text-white hover:bg-[#1E3F2A]'
-                  } disabled:cursor-not-allowed`}
-                >
-                  {callingWaiter ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : waiterNotified && waiterCooldown > 0 ? (
-                    <CheckCircle2 className="h-4 w-4 text-[#548B55]" />
-                  ) : (
-                    <BellRing className="h-4 w-4" />
-                  )}
-                  {waiterCooldown > 0
-                    ? `Waiter Notified (${waiterCooldown}s)`
-                    : 'Call Waiter'}
-                </button>
+              {/* Prominent Call Waiter Button (Dine-In Only) */}
+              {activeTable && waiterCallsEnabled && bundle && (
+                <CallWaiterButton
+                  tableCode={activeTable.table_code}
+                  restaurantSlug={bundle.restaurant.slug}
+                  orderId={activeOrderRef?.orderId}
+                  orderNumber={activeOrderRef?.orderNumber}
+                  trackingCode={activeOrderRef?.trackingCode}
+                  variant="solid"
+                />
               )}
             </div>
-            {activeTable && waiterNotified && waiterCooldown > 0 && (
-              <p className="mt-3 inline-flex items-center gap-1.5 rounded-xl border border-[#B8DCB9] bg-[#E6F4E7] px-3 py-1.5 text-xs font-medium text-[#244B32]">
-                <CheckCircle2 className="h-3.5 w-3.5 text-[#548B55]" />
-                Table {activeTable.table_code} assistance request sent. A staff member will be right with you.
-              </p>
+
+            {activeTable && activeOrderRef && (
+              <div className="mt-4 inline-flex flex-wrap items-center gap-3 rounded-xl border border-[#C8DFC6] bg-[#FFFFFF] px-3.5 py-2 text-xs text-[#252A25] shadow-xs">
+                <span>
+                  Active order{' '}
+                  <strong className="tabular-nums text-[#244B32]">
+                    {activeOrderRef.orderNumber}
+                  </strong>{' '}
+                  for Table {activeTable.table_code}
+                </span>
+                <Link
+                  to={`/track?code=${encodeURIComponent(activeOrderRef.trackingCode)}`}
+                  className="inline-flex items-center gap-1 font-medium text-[#548B55] hover:text-[#244B32]"
+                >
+                  Track Live
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </Link>
+              </div>
             )}
           </div>
 
@@ -512,7 +486,7 @@ export function MenuPage() {
         )}
       </main>
 
-      {/* Subtle Fresh Footer with Optional Public Google Review Link */}
+      {/* Subtle Fresh Footer */}
       <footer className="border-t border-[#E5EDE3] bg-[#F3F8F1]/60 py-8">
         <div className="mx-auto flex max-w-6xl flex-col items-start justify-between gap-4 px-4 sm:flex-row sm:items-center sm:px-6">
           <div>
@@ -527,20 +501,27 @@ export function MenuPage() {
             <Link to="/track" className="font-medium text-[#548B55] hover:text-[#244B32]">
               Track an Order
             </Link>
-            {branding.googleReviewUrl && (
-              <a
-                href={branding.googleReviewUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 rounded-xl border border-[#D5E6D2] bg-[#FFFFFF] px-3 py-1.5 font-medium text-[#244B32] transition hover:bg-[#F3F8F1]"
-              >
-                Review us on Google
-                <ExternalLink className="h-3 w-3" />
-              </a>
-            )}
           </div>
         </div>
       </footer>
+
+      {/* Floating Call Waiter Button for Dine-In Guests (stays reachable while scrolling) */}
+      {activeTable && waiterCallsEnabled && bundle && (
+        <div
+          className={`print:hidden fixed right-4 z-30 transition-all sm:right-6 sm:bottom-6 ${
+            itemCount > 0 ? 'bottom-20 sm:bottom-6' : 'bottom-5'
+          }`}
+        >
+          <CallWaiterButton
+            tableCode={activeTable.table_code}
+            restaurantSlug={bundle.restaurant.slug}
+            orderId={activeOrderRef?.orderId}
+            orderNumber={activeOrderRef?.orderNumber}
+            trackingCode={activeOrderRef?.trackingCode}
+            variant="floating"
+          />
+        </div>
+      )}
 
       {/* Mobile Floating Cart Bar */}
       {itemCount > 0 && (

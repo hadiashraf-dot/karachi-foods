@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   ExternalLink,
   Loader2,
+  Pencil,
   RefreshCw,
   Search,
   Star,
@@ -13,7 +14,11 @@ import {
   ReceiptText,
 } from 'lucide-react';
 import { fetchOrderByCode, subscribeToOrderTracking } from '../services/orderService';
-import { submitCustomerReview } from '../services/featureService';
+import {
+  saveActiveDineInOrder,
+  submitCustomerReview,
+  updateCustomerReview,
+} from '../services/featureService';
 import { isSupabaseConfigured } from '../services/supabase';
 import { useToast } from '../context/ToastContext';
 import { useBranding } from '../context/BrandingContext';
@@ -25,9 +30,18 @@ import {
   PAYMENT_METHOD_LABELS,
   PAYMENT_STATUS_META,
 } from '../lib/format';
+import { CallWaiterButton } from '../components/customer/CallWaiterButton';
 import { DigitalInvoice } from '../components/customer/DigitalInvoice';
 import { SupabaseNotice } from '../components/ui/SupabaseNotice';
 import type { PublicTrackedOrder } from '../types/database';
+
+const RATING_LABELS: Record<number, string> = {
+  1: 'Poor',
+  2: 'Fair',
+  3: 'Good',
+  4: 'Very Good',
+  5: 'Excellent',
+};
 
 export function TrackOrderPage() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -46,6 +60,7 @@ export function TrackOrderPage() {
   const [rating, setRating] = useState<number>(0);
   const [hoverRating, setHoverRating] = useState<number>(0);
   const [feedback, setFeedback] = useState('');
+  const [editingReview, setEditingReview] = useState(false);
   const [submittingReview, setSubmittingReview] = useState(false);
   const [reviewError, setReviewError] = useState<string | null>(null);
 
@@ -65,6 +80,14 @@ export function TrackOrderPage() {
       } else {
         setOrder(result);
         setNotFound(false);
+        if (result.order_type === 'dine_in' && result.table_code_snapshot) {
+          saveActiveDineInOrder({
+            orderId: result.id,
+            orderNumber: result.order_number,
+            trackingCode: result.tracking_code,
+            tableCode: result.table_code_snapshot,
+          });
+        }
       }
     } catch (err) {
       if (!quiet) {
@@ -107,11 +130,17 @@ export function TrackOrderPage() {
     }
     setSubmittingReview(true);
     try {
-      const saved = await submitCustomerReview(order.tracking_code, rating, feedback);
+      const saved = editingReview
+        ? await updateCustomerReview(order.tracking_code, rating, feedback)
+        : await submitCustomerReview(order.tracking_code, rating, feedback);
       setOrder((prev) => (prev ? { ...prev, review: saved } : prev));
       setFeedback('');
       setRating(0);
-      showToast('Thank you for sharing your feedback!', 'success');
+      setEditingReview(false);
+      showToast(
+        editingReview ? 'Your review has been updated. Thank you!' : 'Thank you for your review!',
+        'success'
+      );
     } catch (err) {
       setReviewError(err instanceof Error ? err.message : 'Unable to submit review.');
     } finally {
@@ -119,9 +148,20 @@ export function TrackOrderPage() {
     }
   };
 
+  const startEditReview = () => {
+    if (!order?.review) return;
+    setRating(order.review.rating);
+    setFeedback(order.review.feedback || '');
+    setReviewError(null);
+    setEditingReview(true);
+  };
+
   const currentStepIdx = order ? ORDER_TRACKING_STEPS.indexOf(order.status) : -1;
-  const googleReviewUrl = order?.google_review_url || branding.googleReviewUrl;
+  // Use the exact Google review URL configured in restaurant settings (never invent one)
+  const rawGoogleUrl = (order?.google_review_url ?? branding.googleReviewUrl ?? '').trim();
+  const googleReviewUrl = /^https?:\/\//i.test(rawGoogleUrl) ? rawGoogleUrl : '';
   const reviewsEnabled = order ? order.reviews_enabled !== false : branding.reviewsEnabled;
+  const waiterCallsEnabled = order ? order.waiter_calls_enabled !== false : true;
 
   if (!isSupabaseConfigured) {
     return (
@@ -139,7 +179,11 @@ export function TrackOrderPage() {
       <header className="print:hidden sticky top-0 z-20 border-b border-[#E5EDE3] bg-[#FFFFFF]/95 backdrop-blur-md">
         <div className="mx-auto flex h-16 max-w-3xl items-center justify-between px-4 sm:px-6">
           <Link
-            to={`/menu/${DEFAULT_RESTAURANT_SLUG}`}
+            to={
+              order?.order_type === 'dine_in' && order.table_code_snapshot
+                ? `/menu/${DEFAULT_RESTAURANT_SLUG}?table=${encodeURIComponent(order.table_code_snapshot)}`
+                : `/menu/${DEFAULT_RESTAURANT_SLUG}`
+            }
             className="inline-flex items-center gap-2 text-sm font-medium text-[#5C635C] transition hover:text-[#244B32]"
           >
             <ArrowLeft className="h-4 w-4" />
@@ -301,10 +345,27 @@ export function TrackOrderPage() {
               )}
             </section>
 
+            {/* Prominent Call Waiter banner for Active Dine-In Orders (Hidden for Takeaway) */}
+            {order.order_type === 'dine_in' &&
+              order.table_code_snapshot &&
+              waiterCallsEnabled &&
+              order.status !== 'completed' &&
+              order.status !== 'cancelled' && (
+                <div className="print:hidden">
+                  <CallWaiterButton
+                    tableCode={order.table_code_snapshot}
+                    orderId={order.id}
+                    orderNumber={order.order_number}
+                    trackingCode={order.tracking_code}
+                    variant="banner"
+                  />
+                </div>
+              )}
+
             {/* Printable Digital Invoice */}
             {showInvoice && <DigitalInvoice order={order} />}
 
-            {/* Rate Your Experience & Google Review (Shown after completion; Google button NOT gated) */}
+            {/* Rate Your Experience (Shown ONLY after order is Completed) */}
             {order.status === 'completed' && reviewsEnabled && (
               <section className="print:hidden rounded-2xl border border-[#C8DFC6] bg-[#FFFFFF] p-6 shadow-xs">
                 <div className="flex items-start gap-3">
@@ -321,32 +382,67 @@ export function TrackOrderPage() {
                   </div>
                 </div>
 
-                {order.review ? (
-                  <div className="mt-5 rounded-xl border border-[#E5EDE3] bg-[#F3F8F1]/60 p-4">
-                    <div className="flex items-center gap-1">
-                      {[1, 2, 3, 4, 5].map((s) => (
-                        <Star
-                          key={s}
-                          className={`h-4.5 w-4.5 ${
-                            s <= order.review!.rating
-                              ? 'fill-[#548B55] text-[#548B55]'
-                              : 'text-[#C9D6C6]'
-                          }`}
-                        />
-                      ))}
-                      <span className="ml-2 text-xs font-medium text-[#244B32]">
-                        {order.review.rating}/5 · Review Submitted
-                      </span>
-                    </div>
-                    {order.review.feedback && (
-                      <p className="mt-2 text-sm text-[#252A25]">{order.review.feedback}</p>
-                    )}
-                    {order.review.admin_response && (
-                      <div className="mt-3 rounded-lg border border-[#D5E6D2] bg-[#FFFFFF] p-3 text-xs">
-                        <p className="font-medium text-[#244B32]">
-                          Response from {order.restaurant_name}
+                {order.review && !editingReview ? (
+                  <div className="mt-5 space-y-4">
+                    <div className="rounded-xl border border-[#B8DCB9] bg-[#F3F8F1]/80 p-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-1">
+                          {[1, 2, 3, 4, 5].map((s) => (
+                            <Star
+                              key={s}
+                              className={`h-4.5 w-4.5 ${
+                                s <= order.review!.rating
+                                  ? 'fill-[#548B55] text-[#548B55]'
+                                  : 'text-[#C9D6C6]'
+                              }`}
+                            />
+                          ))}
+                          <span className="ml-2 text-xs font-semibold text-[#244B32]">
+                            Thank you! ({order.review.rating}/5)
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={startEditReview}
+                          className="inline-flex items-center gap-1 text-xs font-medium text-[#548B55] hover:text-[#244B32]"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                          Edit Review
+                        </button>
+                      </div>
+                      <p className="mt-1.5 text-xs text-[#5C635C]">
+                        Your feedback for Order {order.order_number} has been saved with our team.
+                      </p>
+                      {order.review.feedback && (
+                        <p className="mt-2.5 text-sm leading-relaxed text-[#252A25]">
+                          {order.review.feedback}
                         </p>
-                        <p className="mt-1 text-[#5C635C]">{order.review.admin_response}</p>
+                      )}
+                      {order.review.admin_response && (
+                        <div className="mt-3 rounded-lg border border-[#D5E6D2] bg-[#FFFFFF] p-3 text-xs">
+                          <p className="font-medium text-[#244B32]">
+                            Response from {order.restaurant_name}
+                          </p>
+                          <p className="mt-1 text-[#5C635C]">{order.review.admin_response}</p>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Optional, UNGATED Google Review link shown AFTER internal review submission */}
+                    {googleReviewUrl && (
+                      <div className="flex flex-col items-start justify-between gap-3 rounded-xl border border-[#E5EDE3] bg-[#FAFCF9] p-4 sm:flex-row sm:items-center">
+                        <p className="text-xs text-[#5C635C]">
+                          Would you also like to share your experience on Google?
+                        </p>
+                        <a
+                          href={googleReviewUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex shrink-0 items-center gap-2 rounded-xl border border-[#D5E6D2] bg-[#FFFFFF] px-4 py-2 text-xs font-medium text-[#244B32] transition hover:bg-[#F3F8F1]"
+                        >
+                          Review us on Google
+                          <ExternalLink className="h-3.5 w-3.5" />
+                        </a>
                       </div>
                     )}
                   </div>
@@ -354,7 +450,7 @@ export function TrackOrderPage() {
                   <form onSubmit={handleReviewSubmit} className="mt-5 space-y-4">
                     <div>
                       <p className="mb-2 text-xs font-medium text-[#5C635C]">Your Rating</p>
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         {[1, 2, 3, 4, 5].map((star) => {
                           const active = star <= (hoverRating || rating);
                           return (
@@ -377,9 +473,9 @@ export function TrackOrderPage() {
                             </button>
                           );
                         })}
-                        {rating > 0 && (
+                        {(hoverRating || rating) > 0 && (
                           <span className="ml-2 text-xs font-medium text-[#244B32]">
-                            {rating} out of 5
+                            {hoverRating || rating}/5 · {RATING_LABELS[hoverRating || rating]}
                           </span>
                         )}
                       </div>
@@ -405,55 +501,33 @@ export function TrackOrderPage() {
                       </p>
                     )}
 
-                    <button
-                      type="submit"
-                      disabled={submittingReview || rating < 1}
-                      className="btn-accent inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-medium"
-                    >
-                      {submittingReview && <Loader2 className="h-4 w-4 animate-spin" />}
-                      Submit Feedback
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="submit"
+                        disabled={submittingReview || rating < 1}
+                        className="btn-accent inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-medium disabled:opacity-60"
+                      >
+                        {submittingReview && <Loader2 className="h-4 w-4 animate-spin" />}
+                        {editingReview ? 'Save Changes' : 'Submit Review'}
+                      </button>
+                      {editingReview && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingReview(false);
+                            setReviewError(null);
+                          }}
+                          className="rounded-xl border border-[#E5EDE3] bg-[#FFFFFF] px-4 py-2.5 text-sm font-medium text-[#5C635C] hover:bg-[#F3F8F1]"
+                        >
+                          Cancel
+                        </button>
+                      )}
+                    </div>
                   </form>
-                )}
-
-                {/* Separate, UNGATED Google Review Button — visible to ALL customers */}
-                {googleReviewUrl && (
-                  <div className="mt-5 flex flex-col items-start justify-between gap-3 border-t border-[#E5EDE3] pt-5 sm:flex-row sm:items-center">
-                    <p className="text-xs text-[#5C635C]">
-                      Would you also like to share your experience publicly on Google?
-                    </p>
-                    <a
-                      href={googleReviewUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex shrink-0 items-center gap-2 rounded-xl border border-[#D5E6D2] bg-[#F3F8F1] px-4 py-2 text-xs font-medium text-[#244B32] transition hover:bg-[#E9F2E5]"
-                    >
-                      Review us on Google
-                      <ExternalLink className="h-3.5 w-3.5" />
-                    </a>
-                  </div>
                 )}
               </section>
             )}
           </>
-        )}
-
-        {/* Independent, voluntary Google Review link — never gated by rating or order state */}
-        {googleReviewUrl && (!order || order.status !== 'completed' || !reviewsEnabled) && (
-          <section className="print:hidden flex flex-col items-start justify-between gap-3 rounded-2xl border border-[#E5EDE3] bg-[#FFFFFF] p-5 sm:flex-row sm:items-center">
-            <p className="text-xs text-[#5C635C]">
-              Visited us recently? You are always welcome to share an honest review on Google.
-            </p>
-            <a
-              href={googleReviewUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex shrink-0 items-center gap-2 rounded-xl border border-[#D5E6D2] bg-[#F3F8F1] px-4 py-2 text-xs font-medium text-[#244B32] transition hover:bg-[#E9F2E5]"
-            >
-              Review Us on Google
-              <ExternalLink className="h-3.5 w-3.5" />
-            </a>
-          </section>
         )}
       </main>
     </div>

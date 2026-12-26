@@ -182,6 +182,8 @@ export interface WaiterCall {
   restaurant_id: string;
   table_id: string | null;
   table_code_snapshot: string;
+  order_id?: string | null;
+  order_number?: string | null;
   status: WaiterCallStatus;
   note: string | null;
   acknowledged_by: string | null;
@@ -246,6 +248,7 @@ export interface PublicTrackedOrder {
   restaurant_address: string | null;
   google_review_url?: string | null;
   reviews_enabled?: boolean;
+  waiter_calls_enabled?: boolean;
   review?: CustomerReview | null;
   items: OrderItem[];
   history: OrderStatusHistoryEntry[];

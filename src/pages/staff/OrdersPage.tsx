@@ -4,6 +4,7 @@ import {
   ChefHat,
   Clock,
   History,
+  Loader2,
   RefreshCw,
   Search,
   Volume2,
@@ -61,6 +62,8 @@ export function OrdersPage() {
 
   const mutedRef = useRef(muted);
   mutedRef.current = muted;
+  const updatingRef = useRef<Set<string>>(new Set());
+  const seenNewOrderIdsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     const timer = window.setInterval(() => setNowMs(Date.now()), 15000);
@@ -93,6 +96,8 @@ export function OrdersPage() {
     return subscribeToRestaurantOrders(
       profile.restaurant_id,
       (newOrder) => {
+        if (newOrder?.id && seenNewOrderIdsRef.current.has(newOrder.id)) return;
+        if (newOrder?.id) seenNewOrderIdsRef.current.add(newOrder.id);
         if (!mutedRef.current) playNewOrderChime();
         showToast(`New order received: ${newOrder.order_number || ''}`, 'info');
         void loadOrders(true);
@@ -129,15 +134,35 @@ export function OrdersPage() {
   }, [orders, historyFilter, searchQuery]);
 
   const handleTransition = async (order: StaffOrder, nextStatus: OrderStatus) => {
+    if (updatingRef.current.has(order.id)) return;
+    updatingRef.current.add(order.id);
     setUpdatingId(order.id);
+    setError(null);
     try {
-      await changeOrderStatus(order.id, order.tracking_code, nextStatus);
-      showToast(`${order.order_number} moved to ${ORDER_STATUS_META[nextStatus].label}`, 'success');
-      await loadOrders(true);
+      const result = await changeOrderStatus(order.id, order.tracking_code, nextStatus);
+      // Immediately move the card to the confirmed column before background refresh completes
+      setOrders((prev) =>
+        prev.map((o) =>
+          o.id === order.id
+            ? { ...o, status: result.status, updated_at: new Date().toISOString() }
+            : o
+        )
+      );
+      showToast(
+        result.changed
+          ? `${order.order_number} moved to ${ORDER_STATUS_META[result.status].label}`
+          : `${order.order_number} is already ${ORDER_STATUS_META[result.status].label}`,
+        result.changed ? 'success' : 'info'
+      );
+      void loadOrders(true);
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Unable to update order status.', 'error');
+      const msg = err instanceof Error ? err.message : 'Unable to update order status.';
+      setError(`Could not update ${order.order_number}: ${msg}`);
+      showToast(msg, 'error');
+      void loadOrders(true);
     } finally {
-      setUpdatingId(null);
+      updatingRef.current.delete(order.id);
+      setUpdatingId((cur) => (cur === order.id ? null : cur));
       setCancelTarget(null);
     }
   };
@@ -227,8 +252,9 @@ export function OrdersPage() {
               type="button"
               disabled={busy}
               onClick={() => void handleTransition(order, 'preparing')}
-              className="btn-accent flex-1 rounded-xl px-3 py-2 text-xs font-medium"
+              className="btn-accent inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium disabled:opacity-60"
             >
+              {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
               Start Preparing
             </button>
           )}
@@ -237,8 +263,9 @@ export function OrdersPage() {
               type="button"
               disabled={busy}
               onClick={() => void handleTransition(order, 'ready')}
-              className="btn-accent flex-1 rounded-xl px-3 py-2 text-xs font-medium"
+              className="btn-accent inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium disabled:opacity-60"
             >
+              {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
               Mark Ready
             </button>
           )}
@@ -247,9 +274,13 @@ export function OrdersPage() {
               type="button"
               disabled={busy}
               onClick={() => void handleTransition(order, 'completed')}
-              className="btn-accent inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium"
+              className="btn-accent inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium disabled:opacity-60"
             >
-              <CheckCircle2 className="h-3.5 w-3.5" />
+              {busy ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <CheckCircle2 className="h-3.5 w-3.5" />
+              )}
               Complete Order
             </button>
           )}

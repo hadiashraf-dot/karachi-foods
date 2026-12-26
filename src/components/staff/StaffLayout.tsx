@@ -25,6 +25,8 @@ import { useToast } from '../../context/ToastContext';
 import { signOutStaff } from '../../services/staffService';
 import { fetchWaiterCalls, subscribeToWaiterCalls } from '../../services/featureService';
 import { DEFAULT_RESTAURANT_SLUG } from '../../lib/format';
+import { playWaiterChime } from '../../lib/audio';
+import { ErrorBoundary } from '../ui/ErrorBoundary';
 import type { WaiterCall } from '../../types/database';
 
 interface StaffLayoutProps {
@@ -32,27 +34,6 @@ interface StaffLayoutProps {
   subtitle?: string;
   actions?: React.ReactNode;
   children: React.ReactNode;
-}
-
-function playWaiterChime() {
-  try {
-    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(660, ctx.currentTime);
-    osc.frequency.setValueAtTime(880, ctx.currentTime + 0.14);
-    gain.gain.setValueAtTime(0.08, ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.45);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start();
-    osc.stop(ctx.currentTime + 0.46);
-  } catch {
-    // Browser autoplay policy may block audio until first user click
-  }
 }
 
 export function StaffLayout({ title, subtitle, actions, children }: StaffLayoutProps) {
@@ -74,6 +55,7 @@ export function StaffLayout({ title, subtitle, actions, children }: StaffLayoutP
   });
   const mutedRef = useRef(muted);
   mutedRef.current = muted;
+  const alertedIdsRef = useRef<Set<string>>(new Set());
 
   const toggleMute = () => {
     setMuted((prev) => {
@@ -104,6 +86,8 @@ export function StaffLayout({ title, subtitle, actions, children }: StaffLayoutP
     const unsub = subscribeToWaiterCalls(
       profile.restaurant_id,
       (call) => {
+        if (alertedIdsRef.current.has(call.id)) return;
+        alertedIdsRef.current.add(call.id);
         setPendingCalls((prev) =>
           prev.some((c) => c.id === call.id) ? prev : [call, ...prev]
         );
@@ -111,7 +95,8 @@ export function StaffLayout({ title, subtitle, actions, children }: StaffLayoutP
         if (!mutedRef.current) {
           playWaiterChime();
         }
-        showToast(`Table ${call.table_code_snapshot} — Waiter requested`, 'info');
+        const orderPart = call.order_number ? ` · ${call.order_number}` : '';
+        showToast(`Table ${call.table_code_snapshot}${orderPart} — Waiter requested`, 'info');
       },
       () => {
         void refreshCalls();
@@ -297,7 +282,8 @@ export function StaffLayout({ title, subtitle, actions, children }: StaffLayoutP
           <div className="print:hidden flex flex-wrap items-center justify-between gap-3 border-b border-[#B8DCB9] bg-[#E6F4E7] px-4 py-2.5 text-sm text-[#244B32] sm:px-6">
             <span className="flex items-center gap-2 font-medium">
               <BellRing className="h-4 w-4 text-[#548B55]" />
-              TABLE {latestAlert.table_code_snapshot} — WAITER REQUESTED
+              TABLE {latestAlert.table_code_snapshot}
+              {latestAlert.order_number ? ` · ${latestAlert.order_number}` : ''} — WAITER REQUESTED
             </span>
             <div className="flex items-center gap-2">
               <Link
@@ -352,7 +338,11 @@ export function StaffLayout({ title, subtitle, actions, children }: StaffLayoutP
           </div>
         </header>
 
-        <main className="flex-1 bg-[#FAFDF9] px-4 py-6 sm:px-6">{children}</main>
+        <main className="flex-1 bg-[#FAFDF9] px-4 py-6 sm:px-6">
+          <ErrorBoundary key={location.pathname} fallbackTitle={`Unable to display ${title}`}>
+            {children}
+          </ErrorBoundary>
+        </main>
       </div>
     </div>
   );

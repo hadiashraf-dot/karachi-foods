@@ -58,13 +58,14 @@ export async function fetchRestaurantAndMenu(
       .eq('restaurant_id', restaurant.id)
       .order('display_order', { ascending: true })
       .order('name', { ascending: true }),
-    tableCode
+    tableCode && tableCode.trim()
       ? sb
           .from('restaurant_tables')
           .select('id, restaurant_id, table_code, label, capacity, is_active')
           .eq('restaurant_id', restaurant.id)
-          .eq('table_code', tableCode.trim())
+          .ilike('table_code', tableCode.trim().replace(/[%_\\]/g, '\\$&'))
           .eq('is_active', true)
+          .limit(1)
           .maybeSingle()
       : Promise.resolve({ data: null, error: null }),
   ]);

@@ -25,6 +25,7 @@ import {
   submitCustomerOrder,
 } from '../services/orderService';
 import { uploadPaymentReceipt } from '../services/storageService';
+import { saveActiveDineInOrder } from '../services/featureService';
 import { isSupabaseConfigured } from '../services/supabase';
 import { DEFAULT_RESTAURANT_SLUG, formatPKR } from '../lib/format';
 import { formatPkPhoneE164, normalizePkPhoneForCrm } from '../services/crmService';
@@ -246,6 +247,15 @@ export function CheckoutPage() {
 
       if (marketingOptIn && normalizedPhone) {
         await recordOrderMarketingConsent(response.tracking_code, true);
+      }
+
+      if (orderType === 'dine_in' && effectiveTable) {
+        saveActiveDineInOrder({
+          orderId: response.order_id,
+          orderNumber: response.order_number,
+          trackingCode: response.tracking_code,
+          tableCode: effectiveTable,
+        });
       }
 
       clearCart();

@@ -115,24 +115,59 @@ export async function changeOrderStatus(
   trackingCode: string,
   newStatus: OrderStatus,
   note?: string
-): Promise<void> {
+): Promise<{ status: OrderStatus; changed: boolean }> {
   const sb = requireSupabase();
-  const { data, error } = await sb.rpc('update_order_status', {
+  let { data, error } = await sb.rpc('update_order_status', {
     p_order_id: orderId,
     p_new_status: newStatus,
     p_note: note || null,
   });
 
-  if (error) {
-    throw new Error(error.message);
+  // Backwards-compatible secure RPC fallback: if the database still enforces
+  // pending -> confirmed -> preparing (before running 20261226_kds_waiter_reviews_refinement.sql),
+  // perform both steps through update_order_status so RLS, staff checks, row locks,
+  // and order_status_history remain strictly enforced.
+  if (
+    error &&
+    newStatus === 'preparing' &&
+    /status transition.*pending.*preparing/i.test(error.message || '')
+  ) {
+    const confirmStep = await sb.rpc('update_order_status', {
+      p_order_id: orderId,
+      p_new_status: 'confirmed',
+      p_note: note || 'Accepted in kitchen display',
+    });
+
+    if (confirmStep.error) {
+      throw new Error(confirmStep.error.message || 'Unable to accept order before preparing.');
+    }
+
+    const prepareStep = await sb.rpc('update_order_status', {
+      p_order_id: orderId,
+      p_new_status: 'preparing',
+      p_note: note || 'Moved to preparing',
+    });
+    data = prepareStep.data;
+    error = prepareStep.error;
   }
 
-  // Trigger live refresh for open customer tracking pages only when status actually changed
-  const result = data as { changed?: boolean } | null;
-  if (result?.changed !== false) {
-    void broadcastOrderStatusChange(trackingCode, newStatus);
+  if (error) {
+    throw new Error(error.message || 'Unable to update order status.');
   }
+
+  const result = data as { status?: OrderStatus; changed?: boolean } | null;
+  const effectiveStatus = result?.status || newStatus;
+  const changed = result?.changed !== false;
+
+  // Trigger live refresh for open customer tracking pages only when status actually changed
+  if (changed) {
+    void broadcastOrderStatusChange(trackingCode, effectiveStatus);
+  }
+
+  return { status: effectiveStatus, changed };
 }
+
+let orderChannelSeq = 0;
 
 export function subscribeToRestaurantOrders(
   restaurantId: string,
@@ -146,39 +181,52 @@ export function subscribeToRestaurantOrders(
   }
 
   const sb = supabase;
-  const channel = sb
-    .channel(`staff-orders-${restaurantId}`)
-    .on(
-      'postgres_changes',
-      {
-        event: 'INSERT',
-        schema: 'public',
-        table: 'orders',
-        filter: `restaurant_id=eq.${restaurantId}`,
-      },
-      (payload) => {
-        onInsert(payload.new as StaffOrder);
-      }
-    )
-    .on(
-      'postgres_changes',
-      {
-        event: 'UPDATE',
-        schema: 'public',
-        table: 'orders',
-        filter: `restaurant_id=eq.${restaurantId}`,
-      },
-      () => {
-        onUpdate();
-      }
-    )
-    .subscribe((status) => {
-      onConnectionChange?.(status === 'SUBSCRIBED');
-    });
+  orderChannelSeq += 1;
+  const topic = `staff-orders-${restaurantId}-${orderChannelSeq}`;
 
-  return () => {
-    void sb.removeChannel(channel);
-  };
+  try {
+    const channel = sb
+      .channel(topic)
+      .on(
+        'postgres_changes',
+        {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'orders',
+          filter: `restaurant_id=eq.${restaurantId}`,
+        },
+        (payload) => {
+          onInsert(payload.new as StaffOrder);
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: 'UPDATE',
+          schema: 'public',
+          table: 'orders',
+          filter: `restaurant_id=eq.${restaurantId}`,
+        },
+        () => {
+          onUpdate();
+        }
+      )
+      .subscribe((status) => {
+        onConnectionChange?.(status === 'SUBSCRIBED');
+      });
+
+    return () => {
+      try {
+        void sb.removeChannel(channel);
+      } catch {
+        // Ignore cleanup errors during unmount
+      }
+    };
+  } catch (err) {
+    console.warn('Orders realtime subscription skipped:', err);
+    onConnectionChange?.(false);
+    return () => {};
+  }
 }
 
 // ---------------- CATEGORIES ----------------

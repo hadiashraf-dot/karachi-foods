@@ -7,14 +7,14 @@ import {
   Check,
   Loader2,
   Clock,
-  ExternalLink,
   UtensilsCrossed,
 } from 'lucide-react';
 import { fetchOrderByCode } from '../services/orderService';
+import { saveActiveDineInOrder } from '../services/featureService';
 import { isSupabaseConfigured } from '../services/supabase';
 import { DEFAULT_RESTAURANT_SLUG, formatPKR } from '../lib/format';
 import { useToast } from '../context/ToastContext';
-import { useBranding } from '../context/BrandingContext';
+import { CallWaiterButton } from '../components/customer/CallWaiterButton';
 import { DigitalInvoice } from '../components/customer/DigitalInvoice';
 import { SupabaseNotice } from '../components/ui/SupabaseNotice';
 import type { PlaceOrderResponse, PublicTrackedOrder } from '../types/database';
@@ -23,7 +23,6 @@ export function OrderConfirmationPage() {
   const { trackingCode } = useParams<{ trackingCode: string }>();
   const location = useLocation();
   const { showToast } = useToast();
-  const { branding } = useBranding();
   const stateConf = (location.state as { confirmation?: PlaceOrderResponse } | null)?.confirmation;
 
   const [order, setOrder] = useState<PublicTrackedOrder | null>(null);
@@ -39,7 +38,17 @@ export function OrderConfirmationPage() {
       }
       try {
         const fetched = await fetchOrderByCode(trackingCode);
-        if (active) setOrder(fetched);
+        if (active && fetched) {
+          setOrder(fetched);
+          if (fetched.order_type === 'dine_in' && fetched.table_code_snapshot) {
+            saveActiveDineInOrder({
+              orderId: fetched.id,
+              orderNumber: fetched.order_number,
+              trackingCode: fetched.tracking_code,
+              tableCode: fetched.table_code_snapshot,
+            });
+          }
+        }
       } catch {
         // Fallback summary from router state remains visible
       } finally {
@@ -132,25 +141,35 @@ export function OrderConfirmationPage() {
               <ArrowRight className="h-4 w-4" />
             </Link>
             <Link
-              to={`/menu/${DEFAULT_RESTAURANT_SLUG}`}
+              to={
+                order?.order_type === 'dine_in' && order.table_code_snapshot
+                  ? `/menu/${DEFAULT_RESTAURANT_SLUG}?table=${encodeURIComponent(order.table_code_snapshot)}`
+                  : `/menu/${DEFAULT_RESTAURANT_SLUG}`
+              }
               className="inline-flex items-center gap-2 rounded-xl border border-[#E5EDE3] bg-[#FFFFFF] px-5 py-2.5 text-sm font-medium text-[#252A25] transition hover:bg-[#F3F8F1]"
             >
               <UtensilsCrossed className="h-4 w-4 text-[#548B55]" />
               Back to Menu
             </Link>
-            {(order?.google_review_url || branding.googleReviewUrl) && (
-              <a
-                href={order?.google_review_url || branding.googleReviewUrl || '#'}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 rounded-xl border border-[#D5E6D2] bg-[#F3F8F1] px-4 py-2.5 text-sm font-medium text-[#244B32] transition hover:bg-[#E9F2E5]"
-              >
-                Review Us on Google
-                <ExternalLink className="h-3.5 w-3.5" />
-              </a>
-            )}
           </div>
         </div>
+
+        {/* Prominent Call Waiter banner for Dine-In Orders (Hidden for Takeaway) */}
+        {order?.order_type === 'dine_in' &&
+          order.table_code_snapshot &&
+          order.waiter_calls_enabled !== false &&
+          order.status !== 'completed' &&
+          order.status !== 'cancelled' && (
+            <div className="print:hidden">
+              <CallWaiterButton
+                tableCode={order.table_code_snapshot}
+                orderId={order.id}
+                orderNumber={order.order_number}
+                trackingCode={order.tracking_code}
+                variant="banner"
+              />
+            </div>
+          )}
 
         {/* Full Printable Digital Invoice */}
         {loading ? (

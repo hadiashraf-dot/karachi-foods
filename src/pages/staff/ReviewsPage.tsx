@@ -1,10 +1,11 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   AlertCircle,
   ExternalLink,
   MessageSquareHeart,
   RefreshCw,
+  Search,
   Send,
   Star,
 } from 'lucide-react';
@@ -28,6 +29,9 @@ export function ReviewsPage() {
   const [error, setError] = useState<string | null>(null);
   const [draftReplies, setDraftReplies] = useState<Record<string, string>>({});
   const [savingId, setSavingId] = useState<string | null>(null);
+  const [ratingFilter, setRatingFilter] = useState<'all' | 5 | 4 | 3 | 2 | 1>('all');
+  const [dateFilter, setDateFilter] = useState<'all' | 'today' | '7d' | '30d'>('all');
+  const [searchQuery, setSearchQuery] = useState('');
 
   const loadReviews = useCallback(async () => {
     if (!profile?.restaurant_id) return;
@@ -67,6 +71,41 @@ export function ReviewsPage() {
       setSavingId(null);
     }
   };
+
+  const filteredReviews = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const now = Date.now();
+    const startOfToday = new Date();
+    startOfToday.setHours(0, 0, 0, 0);
+
+    return reviews.filter((r) => {
+      if (ratingFilter !== 'all' && r.rating !== ratingFilter) return false;
+
+      if (dateFilter !== 'all') {
+        const createdMs = new Date(r.created_at).getTime();
+        if (dateFilter === 'today' && createdMs < startOfToday.getTime()) return false;
+        if (dateFilter === '7d' && createdMs < now - 7 * 24 * 60 * 60 * 1000) return false;
+        if (dateFilter === '30d' && createdMs < now - 30 * 24 * 60 * 60 * 1000) return false;
+      }
+
+      if (q) {
+        const hay = `${r.customer_name || ''} ${r.order_number || ''} ${r.feedback || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+
+      return true;
+    });
+  }, [reviews, ratingFilter, dateFilter, searchQuery]);
+
+  const ratingBreakdown = useMemo(
+    () =>
+      [5, 4, 3, 2, 1].map((stars) => {
+        const count = reviews.filter((r) => r.rating === stars).length;
+        const pct = reviews.length > 0 ? Math.round((count / reviews.length) * 100) : 0;
+        return { stars, count, pct };
+      }),
+    [reviews]
+  );
 
   const average =
     reviews.length > 0
@@ -121,8 +160,15 @@ export function ReviewsPage() {
       )}
 
       {error && (
-        <div className="mb-6 rounded-2xl border border-[#F3CACA] bg-[#FDF1F1] p-4 text-sm text-[#9F2B2B]">
-          {error}
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#F3CACA] bg-[#FDF1F1] p-4 text-sm text-[#9F2B2B]">
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={() => void loadReviews()}
+            className="rounded-lg border border-[#E6B3B3] bg-[#FFFFFF] px-3 py-1.5 text-xs font-medium text-[#9F2B2B] hover:bg-[#FAF0F0]"
+          >
+            Retry
+          </button>
         </div>
       )}
 
@@ -151,6 +197,105 @@ export function ReviewsPage() {
         </div>
       </div>
 
+      {/* Rating Breakdown */}
+      {reviews.length > 0 && (
+        <div className="mb-6 rounded-2xl border border-[#E5EDE3] bg-[#FFFFFF] p-5">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-5 sm:gap-4">
+            {ratingBreakdown.map((b) => (
+              <button
+                key={b.stars}
+                type="button"
+                onClick={() =>
+                  setRatingFilter((cur) => (cur === b.stars ? 'all' : (b.stars as 1 | 2 | 3 | 4 | 5)))
+                }
+                className={`rounded-xl border px-3 py-2 text-left transition ${
+                  ratingFilter === b.stars
+                    ? 'border-[#548B55] bg-[#E6F4E7]/70'
+                    : 'border-[#EEF3EC] bg-[#FAFDF9] hover:bg-[#F3F8F1]'
+                }`}
+              >
+                <div className="flex items-center justify-between text-xs font-medium text-[#252A25]">
+                  <span className="inline-flex items-center gap-1">
+                    {b.stars}
+                    <Star className="h-3 w-3 fill-[#548B55] text-[#548B55]" />
+                  </span>
+                  <span className="tabular-nums text-[#747B74]">{b.count}</span>
+                </div>
+                <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-[#E5EDE3]">
+                  <div
+                    className="h-full rounded-full bg-[#548B55]"
+                    style={{ width: `${b.pct}%` }}
+                  />
+                </div>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Search & Filters */}
+      {reviews.length > 0 && (
+        <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="relative w-full sm:max-w-xs">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#747B74]" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search guest, order, feedback..."
+              className="w-full rounded-xl border border-[#E5EDE3] bg-[#FFFFFF] py-2 pl-9 pr-3 text-sm text-[#252A25] focus:border-[#548B55] focus:outline-none"
+            />
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={ratingFilter}
+              onChange={(e) =>
+                setRatingFilter(
+                  e.target.value === 'all' ? 'all' : (Number(e.target.value) as 1 | 2 | 3 | 4 | 5)
+                )
+              }
+              className="rounded-xl border border-[#E5EDE3] bg-[#FFFFFF] px-3 py-2 text-xs font-medium text-[#252A25] focus:border-[#548B55] focus:outline-none"
+              aria-label="Filter by rating"
+            >
+              <option value="all">All Ratings</option>
+              <option value="5">5 Stars</option>
+              <option value="4">4 Stars</option>
+              <option value="3">3 Stars</option>
+              <option value="2">2 Stars</option>
+              <option value="1">1 Star</option>
+            </select>
+
+            <select
+              value={dateFilter}
+              onChange={(e) =>
+                setDateFilter(e.target.value as 'all' | 'today' | '7d' | '30d')
+              }
+              className="rounded-xl border border-[#E5EDE3] bg-[#FFFFFF] px-3 py-2 text-xs font-medium text-[#252A25] focus:border-[#548B55] focus:outline-none"
+              aria-label="Filter by date"
+            >
+              <option value="all">All Time</option>
+              <option value="today">Today</option>
+              <option value="7d">Last 7 Days</option>
+              <option value="30d">Last 30 Days</option>
+            </select>
+
+            {(ratingFilter !== 'all' || dateFilter !== 'all' || searchQuery.trim()) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setRatingFilter('all');
+                  setDateFilter('all');
+                  setSearchQuery('');
+                }}
+                className="rounded-xl border border-[#E5EDE3] bg-[#FFFFFF] px-3 py-2 text-xs font-medium text-[#548B55] hover:bg-[#F3F8F1]"
+              >
+                Reset
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       {loading ? (
         <CardListSkeleton rows={4} />
       ) : reviews.length === 0 ? (
@@ -163,9 +308,18 @@ export function ReviewsPage() {
             Reviews submitted by customers on completed orders appear here automatically.
           </p>
         </div>
+      ) : filteredReviews.length === 0 ? (
+        <div className="rounded-2xl border border-[#E5EDE3] bg-[#FFFFFF] p-10 text-center">
+          <p className="font-heading text-base font-semibold text-[#252A25]">
+            No reviews match your filters
+          </p>
+          <p className="mt-1 text-sm text-[#747B74]">
+            Try clearing the rating, date, or search filter.
+          </p>
+        </div>
       ) : (
         <div className="space-y-4">
-          {reviews.map((review) => (
+          {filteredReviews.map((review) => (
             <article
               key={review.id}
               className="rounded-2xl border border-[#E5EDE3] bg-[#FFFFFF] p-5 shadow-xs"

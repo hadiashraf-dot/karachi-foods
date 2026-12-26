@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowDown, ArrowUp, Pencil, Plus, Trash2, Upload, X } from 'lucide-react';
 import { StaffLayout } from '../../components/staff/StaffLayout';
-import { TableRowsSkeleton } from '../../components/ui/LoadingSkeleton';
+import { CardListSkeleton } from '../../components/ui/LoadingSkeleton';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import {
@@ -36,7 +36,7 @@ export function CategoriesPage() {
   const [saving, setSaving] = useState(false);
 
   const [deleteTarget, setDeleteTarget] = useState<Category | null>(null);
-  const [reassignId, setReassignId] = useState<string>('');
+  const [reassignId, setReassignId] = useState('');
   const [deleting, setDeleting] = useState(false);
 
   const loadData = useCallback(async () => {
@@ -96,7 +96,7 @@ export function CategoriesPage() {
     try {
       const url = await uploadImageToStorage(file, 'categories');
       setImageUrl(url);
-      showToast('Category image uploaded.');
+      showToast('Category image uploaded.', 'success');
     } catch (err) {
       showToast(getReadableError(err, 'Upload failed.'), 'error');
     } finally {
@@ -112,7 +112,6 @@ export function CategoriesPage() {
     try {
       const slug = slugify(name);
       if (!slug) throw new Error('Please enter a valid category name.');
-
       if (editing) {
         await updateCategory(editing.id, {
           name: name.trim(),
@@ -122,7 +121,7 @@ export function CategoriesPage() {
           display_order: Number(displayOrder) || 0,
           is_active: isActive,
         });
-        showToast('Category updated.');
+        showToast('Category updated.', 'success');
       } else {
         await createCategory({
           restaurant_id: profile.restaurant_id,
@@ -133,7 +132,7 @@ export function CategoriesPage() {
           display_order: Number(displayOrder) || 0,
           is_active: isActive,
         });
-        showToast('Category created.');
+        showToast('Category created.', 'success');
       }
       setModalOpen(false);
       await loadData();
@@ -160,12 +159,6 @@ export function CategoriesPage() {
     }
   };
 
-  const handleOpenDelete = (cat: Category) => {
-    setDeleteTarget(cat);
-    const other = categories.find((c) => c.id !== cat.id);
-    setReassignId(other?.id || '');
-  };
-
   const handleConfirmDelete = async () => {
     if (!deleteTarget) return;
     const linkedCount = itemCountByCat.get(deleteTarget.id) || 0;
@@ -176,7 +169,7 @@ export function CategoriesPage() {
     setDeleting(true);
     try {
       await deleteCategorySafely(deleteTarget.id, linkedCount > 0 ? reassignId : null);
-      showToast('Category deleted safely.');
+      showToast('Category deleted safely.', 'success');
       setDeleteTarget(null);
       await loadData();
     } catch (err) {
@@ -186,19 +179,16 @@ export function CategoriesPage() {
     }
   };
 
-  const inputClass =
-    'ring-accent mt-1.5 min-h-[42px] w-full rounded-xl border border-[#2D2A2E] bg-[#111112] px-3.5 text-sm text-[#F5F0E8] placeholder:text-[#7D7672] focus:outline-none';
-
   return (
     <StaffLayout
       title="Categories"
-      subtitle="Organize your menu chapters and control display order"
+      subtitle="Organize your menu sections and control display order"
       actions={
         isAdmin ? (
           <button
             type="button"
             onClick={openCreate}
-            className="bg-accent inline-flex min-h-[42px] items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-semibold text-accent-ink transition-colors whitespace-nowrap"
+            className="btn-accent inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-medium"
           >
             <Plus className="h-4 w-4" />
             Add Category
@@ -207,46 +197,48 @@ export function CategoriesPage() {
       }
     >
       {error && (
-        <div className="mb-5 rounded-xl border border-rose-500/35 bg-rose-500/10 px-4 py-3 text-sm text-rose-200">
+        <div className="mb-5 rounded-2xl border border-[#F3CACA] bg-[#FDF1F1] px-4 py-3 text-sm text-[#9F2B2B]">
           {error}
         </div>
       )}
 
       {loading ? (
-        <TableRowsSkeleton rows={6} />
+        <CardListSkeleton rows={5} />
       ) : categories.length === 0 ? (
-        <div className="rounded-2xl border border-[#2D2A2E] bg-[#1C1B1D] p-10 text-center">
-          <h2 className="font-display text-lg font-semibold text-[#F5F0E8]">No categories yet</h2>
-          <p className="mt-1 text-sm text-[#AAA4A0]">
-            Create menu categories such as BBQ &amp; Tikka, Karahi, Rice, Naan &amp; Roti, Drinks, and Desserts.
+        <div className="rounded-2xl border border-[#E5EDE3] bg-[#FFFFFF] p-10 text-center">
+          <h2 className="font-heading text-lg font-semibold text-[#252A25]">No categories yet</h2>
+          <p className="mt-1 text-sm text-[#747B74]">
+            Add categories such as BBQ &amp; Tikka, Karahi, Biryani, Naan, Drinks, and Desserts.
           </p>
         </div>
       ) : (
-        <div className="divide-y divide-[#2D2A2E] overflow-hidden rounded-2xl border border-[#2D2A2E] bg-[#1C1B1D]">
+        <div className="divide-y divide-[#EEF3EC] overflow-hidden rounded-2xl border border-[#E5EDE3] bg-[#FFFFFF] shadow-xs">
           {categories.map((cat, idx) => {
             const count = itemCountByCat.get(cat.id) || 0;
             return (
               <div
                 key={cat.id}
-                className="flex flex-col gap-3 px-5 py-4 transition-colors hover:bg-[#242225]/60 sm:flex-row sm:items-center sm:justify-between"
+                className="flex flex-col gap-3 px-5 py-4 hover:bg-[#FAFDF9] sm:flex-row sm:items-center sm:justify-between"
               >
                 <div className="min-w-0">
-                  <div className="flex flex-wrap items-baseline gap-2.5">
-                    <span className="font-mono text-xs text-copper tabular-nums">
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <span className="text-xs font-semibold tabular-nums text-[#548B55]">
                       {String(cat.display_order).padStart(2, '0')}
                     </span>
-                    <h3 className="font-display text-lg font-semibold text-[#F5F0E8]">
+                    <h3 className="font-heading text-base font-semibold text-[#252A25]">
                       {cat.name}
                     </h3>
                     <span
-                      className={`text-xs font-semibold ${
-                        cat.is_active ? 'text-emerald-400' : 'text-[#7D7672]'
+                      className={`rounded-md px-2 py-0.5 text-[11px] font-medium ${
+                        cat.is_active
+                          ? 'bg-[#E6F4E7] text-[#244B32]'
+                          : 'bg-[#F3F5F3] text-[#747B74]'
                       }`}
                     >
                       {cat.is_active ? 'Active' : 'Hidden'}
                     </span>
                   </div>
-                  <p className="mt-0.5 text-xs text-[#AAA4A0]">
+                  <p className="mt-0.5 text-xs text-[#747B74]">
                     {count} item{count === 1 ? '' : 's'}
                     {cat.description ? ` · ${cat.description}` : ''}
                   </p>
@@ -259,34 +251,37 @@ export function CategoriesPage() {
                       disabled={idx === 0}
                       onClick={() => void handleReorder(idx, -1)}
                       aria-label={`Move ${cat.name} up`}
-                      className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#2D2A2E] bg-[#161517] text-[#AAA4A0] transition-colors hover:border-[#3F393D] hover:text-[#F5F0E8] disabled:opacity-40"
+                      className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#E5EDE3] text-[#5C635C] hover:bg-[#F3F8F1] disabled:opacity-40"
                     >
-                      <ArrowUp className="h-4 w-4" />
+                      <ArrowUp className="h-3.5 w-3.5" />
                     </button>
                     <button
                       type="button"
                       disabled={idx === categories.length - 1}
                       onClick={() => void handleReorder(idx, 1)}
                       aria-label={`Move ${cat.name} down`}
-                      className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#2D2A2E] bg-[#161517] text-[#AAA4A0] transition-colors hover:border-[#3F393D] hover:text-[#F5F0E8] disabled:opacity-40"
+                      className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#E5EDE3] text-[#5C635C] hover:bg-[#F3F8F1] disabled:opacity-40"
                     >
-                      <ArrowDown className="h-4 w-4" />
+                      <ArrowDown className="h-3.5 w-3.5" />
                     </button>
                     <button
                       type="button"
                       onClick={() => openEdit(cat)}
                       aria-label={`Edit ${cat.name}`}
-                      className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#2D2A2E] bg-[#161517] text-[#AAA4A0] transition-colors hover:border-[#3F393D] hover:text-[#F5F0E8]"
+                      className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#E5EDE3] text-[#5C635C] hover:bg-[#F3F8F1]"
                     >
-                      <Pencil className="h-4 w-4" />
+                      <Pencil className="h-3.5 w-3.5" />
                     </button>
                     <button
                       type="button"
-                      onClick={() => handleOpenDelete(cat)}
+                      onClick={() => {
+                        setDeleteTarget(cat);
+                        setReassignId(categories.find((c) => c.id !== cat.id)?.id || '');
+                      }}
                       aria-label={`Delete ${cat.name}`}
-                      className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#2D2A2E] bg-[#161517] text-[#AAA4A0] transition-colors hover:border-rose-500/40 hover:bg-rose-500/15 hover:text-rose-300"
+                      className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#F3CACA] text-[#9F2B2B] hover:bg-[#FDF1F1]"
                     >
-                      <Trash2 className="h-4 w-4" />
+                      <Trash2 className="h-3.5 w-3.5" />
                     </button>
                   </div>
                 )}
@@ -296,59 +291,62 @@ export function CategoriesPage() {
         </div>
       )}
 
-      {/* Add/Edit Modal */}
       {modalOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#252A25]/45 p-4 backdrop-blur-[2px]"
           role="dialog"
           aria-modal="true"
         >
-          <div className="w-full max-w-md rounded-2xl border border-[#2D2A2E] bg-[#1C1B1D] shadow-2xl">
-            <div className="flex items-center justify-between border-b border-[#2D2A2E] px-6 py-4">
-              <h2 className="font-display text-xl font-semibold text-[#F5F0E8]">
+          <div className="w-full max-w-md rounded-2xl border border-[#E5EDE3] bg-[#FFFFFF] shadow-2xl">
+            <div className="flex items-center justify-between border-b border-[#E5EDE3] px-6 py-4">
+              <h2 className="font-heading text-lg font-semibold text-[#252A25]">
                 {editing ? 'Edit Category' : 'Add Category'}
               </h2>
               <button
                 type="button"
                 onClick={() => setModalOpen(false)}
-                className="rounded-lg p-1.5 text-[#AAA4A0] transition-colors hover:bg-[#242225] hover:text-[#F5F0E8]"
+                className="rounded-lg p-1.5 text-[#747B74] hover:bg-[#F3F8F1]"
               >
-                <X className="h-5 w-5" />
+                <X className="h-4.5 w-4.5" />
               </button>
             </div>
             <form onSubmit={handleSave} className="space-y-4 px-6 py-5">
               <div>
-                <label className="block text-sm font-medium text-[#F5F0E8]">Category Name *</label>
+                <label className="mb-1 block text-xs font-medium text-[#5C635C]">
+                  Category Name *
+                </label>
                 <input
                   type="text"
                   required
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  className={inputClass}
+                  className="w-full rounded-xl border border-[#E5EDE3] px-3.5 py-2.5 text-sm text-[#252A25] focus:border-[#548B55] focus:outline-none"
                 />
               </div>
               <div>
-                <label className="block text-sm font-medium text-[#F5F0E8]">Description</label>
+                <label className="mb-1 block text-xs font-medium text-[#5C635C]">Description</label>
                 <input
                   type="text"
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
-                  className={inputClass}
+                  className="w-full rounded-xl border border-[#E5EDE3] px-3.5 py-2.5 text-sm text-[#252A25] focus:border-[#548B55] focus:outline-none"
                 />
               </div>
               <div>
-                <label className="block text-sm font-medium text-[#F5F0E8]">Image (optional)</label>
-                <div className="mt-1.5 flex gap-2">
+                <label className="mb-1 block text-xs font-medium text-[#5C635C]">
+                  Image (optional)
+                </label>
+                <div className="flex gap-2">
                   <input
                     type="url"
                     value={imageUrl}
                     onChange={(e) => setImageUrl(e.target.value)}
                     placeholder="https://..."
-                    className="ring-accent min-h-[42px] flex-1 rounded-xl border border-[#2D2A2E] bg-[#111112] px-3.5 text-sm text-[#F5F0E8] placeholder:text-[#7D7672] focus:outline-none"
+                    className="flex-1 rounded-xl border border-[#E5EDE3] px-3.5 py-2 text-sm text-[#252A25] focus:border-[#548B55] focus:outline-none"
                   />
-                  <label className="inline-flex min-h-[42px] cursor-pointer items-center gap-1.5 rounded-xl border border-[#3F393D] bg-[#242225] px-3 text-xs font-medium text-[#F5F0E8] transition-colors hover:bg-[#2C292D]">
-                    <Upload className="h-4 w-4 text-copper" />
-                    <span>{uploading ? '...' : 'Upload'}</span>
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#D5E6D2] bg-[#F3F8F1] px-3 py-2 text-xs font-medium text-[#244B32]">
+                    <Upload className="h-3.5 w-3.5" />
+                    {uploading ? '...' : 'Upload'}
                     <input
                       type="file"
                       accept="image/*"
@@ -361,36 +359,38 @@ export function CategoriesPage() {
               </div>
               <div className="flex items-center justify-between gap-4">
                 <div>
-                  <label className="block text-sm font-medium text-[#F5F0E8]">Display Order</label>
+                  <label className="mb-1 block text-xs font-medium text-[#5C635C]">
+                    Display Order
+                  </label>
                   <input
                     type="number"
                     value={displayOrder}
                     onChange={(e) => setDisplayOrder(e.target.value)}
-                    className="ring-accent mt-1.5 min-h-[42px] w-24 rounded-xl border border-[#2D2A2E] bg-[#111112] px-3 font-mono text-sm text-[#F5F0E8] tabular-nums focus:outline-none"
+                    className="w-24 rounded-xl border border-[#E5EDE3] px-3 py-2 text-sm tabular-nums text-[#252A25] focus:border-[#548B55] focus:outline-none"
                   />
                 </div>
-                <label className="mt-5 flex cursor-pointer items-center gap-2 text-sm text-[#F5F0E8]">
+                <label className="mt-5 flex cursor-pointer items-center gap-2 text-sm text-[#252A25]">
                   <input
                     type="checkbox"
                     checked={isActive}
                     onChange={(e) => setIsActive(e.target.checked)}
-                    className="h-4 w-4 rounded border-[#3F393D] bg-[#111112] accent-[var(--accent)]"
+                    className="h-4 w-4 rounded border-[#C9D6C6] accent-[#548B55]"
                   />
                   Visible on menu
                 </label>
               </div>
-              <div className="flex justify-end gap-2.5 border-t border-[#2D2A2E] pt-4">
+              <div className="flex justify-end gap-2 border-t border-[#E5EDE3] pt-4">
                 <button
                   type="button"
                   onClick={() => setModalOpen(false)}
-                  className="min-h-[42px] rounded-xl border border-[#3F393D] bg-[#242225] px-4 text-sm font-medium text-[#F5F0E8] transition-colors hover:bg-[#2C292D]"
+                  className="rounded-xl border border-[#E5EDE3] px-4 py-2 text-sm font-medium text-[#252A25] hover:bg-[#F3F8F1]"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={saving || uploading}
-                  className="bg-accent min-h-[42px] rounded-xl px-5 text-sm font-semibold text-accent-ink transition-colors disabled:opacity-60"
+                  className="btn-accent rounded-xl px-5 py-2 text-sm font-medium"
                 >
                   {saving ? 'Saving...' : 'Save Category'}
                 </button>
@@ -400,58 +400,54 @@ export function CategoriesPage() {
         </div>
       )}
 
-      {/* Safe Delete Dialog with Reassignment */}
       {deleteTarget && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#252A25]/45 p-4 backdrop-blur-[2px]"
           role="dialog"
           aria-modal="true"
         >
-          <div className="w-full max-w-md rounded-2xl border border-[#2D2A2E] bg-[#1C1B1D] p-6 shadow-2xl">
-            <h3 className="font-display text-lg font-semibold text-[#F5F0E8]">
-              Delete “{deleteTarget.name}”?
+          <div className="w-full max-w-md rounded-2xl border border-[#E5EDE3] bg-[#FFFFFF] p-6 shadow-2xl">
+            <h3 className="font-heading text-lg font-semibold text-[#252A25]">
+              Delete &ldquo;{deleteTarget.name}&rdquo;?
             </h3>
             {(itemCountByCat.get(deleteTarget.id) || 0) > 0 ? (
               <div className="mt-3 space-y-3">
-                <p className="text-sm text-[#AAA4A0]">
+                <p className="text-sm text-[#5C635C]">
                   This category contains{' '}
-                  <strong className="text-[#F5F0E8]">
-                    {itemCountByCat.get(deleteTarget.id)} menu item(s)
-                  </strong>
-                  . Choose another category to reassign them safely before deletion.
+                  <strong>{itemCountByCat.get(deleteTarget.id)} menu item(s)</strong>. Select a
+                  replacement category to reassign them safely.
                 </p>
                 {categories.filter((c) => c.id !== deleteTarget.id).length > 0 ? (
                   <select
                     value={reassignId}
                     onChange={(e) => setReassignId(e.target.value)}
-                    className="ring-accent min-h-[44px] w-full rounded-xl border border-[#2D2A2E] bg-[#111112] px-3 text-sm text-[#F5F0E8] focus:outline-none"
+                    className="w-full rounded-xl border border-[#E5EDE3] px-3 py-2.5 text-sm text-[#252A25] focus:border-[#548B55] focus:outline-none"
                   >
                     {categories
                       .filter((c) => c.id !== deleteTarget.id)
                       .map((c) => (
-                        <option key={c.id} value={c.id} className="bg-[#1C1B1D] text-[#F5F0E8]">
+                        <option key={c.id} value={c.id}>
                           Move items to: {c.name}
                         </option>
                       ))}
                   </select>
                 ) : (
-                  <p className="text-sm font-medium text-rose-400">
-                    Create another category first so these items can be moved safely.
+                  <p className="text-xs font-medium text-[#9F2B2B]">
+                    Create another category first before deleting this one.
                   </p>
                 )}
               </div>
             ) : (
-              <p className="mt-2 text-sm text-[#AAA4A0]">
+              <p className="mt-2 text-sm text-[#5C635C]">
                 This category is empty and can be safely removed.
               </p>
             )}
-
-            <div className="mt-6 flex justify-end gap-2.5">
+            <div className="mt-6 flex justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setDeleteTarget(null)}
                 disabled={deleting}
-                className="min-h-[42px] rounded-xl border border-[#3F393D] bg-[#242225] px-4 text-sm font-medium text-[#F5F0E8] transition-colors hover:bg-[#2C292D]"
+                className="rounded-xl border border-[#E5EDE3] px-4 py-2 text-sm font-medium text-[#252A25] hover:bg-[#F3F8F1]"
               >
                 Cancel
               </button>
@@ -462,7 +458,7 @@ export function CategoriesPage() {
                   ((itemCountByCat.get(deleteTarget.id) || 0) > 0 && !reassignId)
                 }
                 onClick={() => void handleConfirmDelete()}
-                className="min-h-[42px] rounded-xl bg-rose-600 px-5 text-sm font-semibold text-white transition-colors hover:bg-rose-500 disabled:opacity-50"
+                className="rounded-xl bg-[#B43C3C] px-5 py-2 text-sm font-medium text-white hover:bg-[#9B3030] disabled:opacity-50"
               >
                 {deleting ? 'Deleting...' : 'Delete Safely'}
               </button>

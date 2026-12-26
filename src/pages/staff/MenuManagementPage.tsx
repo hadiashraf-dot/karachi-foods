@@ -1,11 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Pencil, Plus, Trash2, Upload, X } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Pencil, Plus, Trash2, Upload, X, Star } from 'lucide-react';
 import { StaffLayout } from '../../components/staff/StaffLayout';
 import { FoodImage } from '../../components/ui/FoodImage';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
-import { TableRowsSkeleton } from '../../components/ui/LoadingSkeleton';
+import { CardListSkeleton } from '../../components/ui/LoadingSkeleton';
 import { useAuth } from '../../context/AuthContext';
-import { useBranding } from '../../context/BrandingContext';
 import { useToast } from '../../context/ToastContext';
 import {
   deleteMenuItem,
@@ -45,12 +44,11 @@ const EMPTY_FORM: ItemFormState = {
 
 export function MenuManagementPage() {
   const { profile, isAdmin } = useAuth();
-  const { branding } = useBranding();
   const { showToast } = useToast();
 
   const [items, setItems] = useState<MenuItem[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
-  const [categoryFilter, setCategoryFilter] = useState<string>('all');
+  const [categoryFilter, setCategoryFilter] = useState('all');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -84,9 +82,7 @@ export function MenuManagementPage() {
     void loadData();
   }, [loadData]);
 
-  const categoryMap = useMemo(() => {
-    return new Map(categories.map((c) => [c.id, c]));
-  }, [categories]);
+  const categoryMap = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
 
   const filteredItems = useMemo(() => {
     if (categoryFilter === 'all') return items;
@@ -126,7 +122,7 @@ export function MenuManagementPage() {
     try {
       const url = await uploadImageToStorage(file, 'menu');
       setForm((prev) => ({ ...prev, image_url: url }));
-      showToast('Image uploaded to storage.');
+      showToast('Image uploaded to storage.', 'success');
     } catch (err) {
       showToast(getReadableError(err, 'Image upload failed.'), 'error');
     } finally {
@@ -138,18 +134,9 @@ export function MenuManagementPage() {
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!profile?.restaurant_id) return;
-
     const priceNum = Number(form.price);
-    if (!form.name.trim()) {
-      showToast('Item name is required.', 'error');
-      return;
-    }
-    if (!form.category_id) {
-      showToast('Please select a category.', 'error');
-      return;
-    }
-    if (!Number.isFinite(priceNum) || priceNum < 0) {
-      showToast('Please enter a valid price in PKR.', 'error');
+    if (!form.name.trim() || !form.category_id || !Number.isFinite(priceNum) || priceNum < 0) {
+      showToast('Please enter a valid item name, category, and PKR price.', 'error');
       return;
     }
 
@@ -159,7 +146,7 @@ export function MenuManagementPage() {
       if (!Array.isArray(raw)) throw new Error('Must be a JSON array');
       parsedOptions = raw as MenuOptionGroup[];
     } catch {
-      showToast('Customizations must be valid JSON array.', 'error');
+      showToast('Customizations must be a valid JSON array.', 'error');
       return;
     }
 
@@ -180,7 +167,7 @@ export function MenuManagementPage() {
         },
         editingItem?.id
       );
-      showToast(editingItem ? 'Menu item updated.' : 'Menu item created.');
+      showToast(editingItem ? 'Menu item updated.' : 'Menu item created.', 'success');
       setModalOpen(false);
       await loadData();
     } catch (err) {
@@ -196,7 +183,7 @@ export function MenuManagementPage() {
       setItems((prev) =>
         prev.map((row) => (row.id === item.id ? { ...row, [field]: !item[field] } : row))
       );
-      showToast('Menu item updated.');
+      showToast('Menu item updated.', 'success');
     } catch (err) {
       showToast(getReadableError(err, 'Failed to update item.'), 'error');
     }
@@ -207,7 +194,7 @@ export function MenuManagementPage() {
     setDeleting(true);
     try {
       await deleteMenuItem(deletingItem.id);
-      showToast('Menu item deleted.');
+      showToast('Menu item deleted.', 'success');
       setDeletingItem(null);
       await loadData();
     } catch (err) {
@@ -217,20 +204,17 @@ export function MenuManagementPage() {
     }
   };
 
-  const inputClass =
-    'ring-accent mt-1.5 min-h-[42px] w-full rounded-xl border border-[#2D2A2E] bg-[#111112] px-3.5 text-sm text-[#F5F0E8] placeholder:text-[#7D7672] focus:outline-none';
-
   return (
     <StaffLayout
       title="Menu Items"
-      subtitle="Curate dishes, update PKR pricing, upload photography, and manage availability"
+      subtitle="Update dishes, PKR pricing, photography, and live availability"
       actions={
         isAdmin ? (
           <button
             type="button"
             disabled={categories.length === 0}
             onClick={openCreateModal}
-            className="bg-accent inline-flex min-h-[42px] items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-semibold text-accent-ink transition-colors disabled:opacity-50 whitespace-nowrap"
+            className="btn-accent inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-medium"
           >
             <Plus className="h-4 w-4" />
             Add Item
@@ -238,247 +222,215 @@ export function MenuManagementPage() {
         ) : undefined
       }
     >
-      {/* Editorial Underline Category Tabs */}
-      <div className="no-scrollbar -mx-4 flex items-center gap-5 overflow-x-auto border-b border-[#2D2A2E] px-4 sm:mx-0 sm:px-0">
+      <div className="no-scrollbar mb-6 flex items-center gap-5 overflow-x-auto border-b border-[#E5EDE3]">
         <button
           type="button"
           onClick={() => setCategoryFilter('all')}
-          className={`relative shrink-0 pb-3 text-xs font-semibold uppercase tracking-[0.12em] transition-colors whitespace-nowrap ${
+          className={`shrink-0 border-b-2 pb-2.5 text-xs font-medium transition ${
             categoryFilter === 'all'
-              ? 'text-copper'
-              : 'text-[#AAA4A0] hover:text-[#F5F0E8]'
+              ? 'border-[#548B55] text-[#244B32]'
+              : 'border-transparent text-[#747B74] hover:text-[#252A25]'
           }`}
         >
           All ({items.length})
-          {categoryFilter === 'all' && (
-            <span className="absolute inset-x-0 bottom-0 h-[2px] bg-[#C58B68]" />
-          )}
         </button>
         {categories.map((cat) => (
           <button
             key={cat.id}
             type="button"
             onClick={() => setCategoryFilter(cat.id)}
-            className={`relative shrink-0 pb-3 text-xs font-semibold uppercase tracking-[0.12em] transition-colors whitespace-nowrap ${
+            className={`shrink-0 border-b-2 pb-2.5 text-xs font-medium transition ${
               categoryFilter === cat.id
-                ? 'text-copper'
-                : 'text-[#AAA4A0] hover:text-[#F5F0E8]'
+                ? 'border-[#548B55] text-[#244B32]'
+                : 'border-transparent text-[#747B74] hover:text-[#252A25]'
             }`}
           >
             {cat.name}
-            {categoryFilter === cat.id && (
-              <span className="absolute inset-x-0 bottom-0 h-[2px] bg-[#C58B68]" />
-            )}
           </button>
         ))}
       </div>
 
       {error && (
-        <div className="mt-5 rounded-xl border border-rose-500/35 bg-rose-500/10 px-4 py-3 text-sm text-rose-200">
+        <div className="mb-5 rounded-2xl border border-[#F3CACA] bg-[#FDF1F1] px-4 py-3 text-sm text-[#9F2B2B]">
           {error}
         </div>
       )}
 
-      <div className="mt-6">
-        {loading ? (
-          <TableRowsSkeleton rows={6} />
-        ) : categories.length === 0 ? (
-          <div className="rounded-2xl border border-[#2D2A2E] bg-[#1C1B1D] p-10 text-center">
-            <h2 className="font-display text-lg font-semibold text-[#F5F0E8]">
-              Create a category first
-            </h2>
-            <p className="mt-1 text-sm text-[#AAA4A0]">
-              Menu items belong to categories. Add categories like BBQ &amp; Tikka or Karahi first.
-            </p>
-          </div>
-        ) : filteredItems.length === 0 ? (
-          <div className="rounded-2xl border border-[#2D2A2E] bg-[#1C1B1D] p-10 text-center">
-            <h2 className="font-display text-lg font-semibold text-[#F5F0E8]">No items yet</h2>
-            <p className="mt-1 text-sm text-[#AAA4A0]">
-              Add your first dish to display it on the {branding.restaurantName} QR menu.
-            </p>
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            {filteredItems.map((item) => {
-              const cat = categoryMap.get(item.category_id);
-              return (
-                <div
-                  key={item.id}
-                  className="flex gap-4 rounded-2xl border border-[#2D2A2E] bg-[#1C1B1D] p-4 transition-colors hover:border-[#3F393D]"
-                >
-                  <FoodImage
-                    src={item.image_url}
-                    alt={item.name}
-                    categoryHint={cat?.slug}
-                    className="h-24 w-24 shrink-0 rounded-xl border border-[#2D2A2E]"
-                  />
-                  <div className="flex min-w-0 flex-1 flex-col">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="text-[11px] font-medium uppercase tracking-[0.1em] text-[#AAA4A0]">
-                          {cat?.name || 'Uncategorized'}
-                          {item.is_popular ? (
-                            <span className="font-semibold text-copper"> · Signature</span>
-                          ) : null}
-                        </p>
-                        <h3 className="truncate font-display text-lg font-semibold text-[#F5F0E8]">
-                          {item.name}
-                        </h3>
-                      </div>
-                      <span className="shrink-0 font-mono text-sm font-semibold text-copper tabular-nums">
-                        {formatPKR(item.price)}
-                      </span>
-                    </div>
-
-                    <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-[#AAA4A0]">
-                      {item.description}
-                    </p>
-
-                    <div className="mt-auto flex flex-wrap items-center justify-between gap-2 pt-3">
-                      <div className="flex items-center gap-3 text-xs">
-                        <button
-                          type="button"
-                          disabled={!isAdmin}
-                          onClick={() => void handleToggle(item, 'is_available')}
-                          className={`font-semibold transition-opacity hover:opacity-80 disabled:opacity-60 ${
-                            item.is_available ? 'text-emerald-400' : 'text-rose-400'
-                          }`}
-                        >
-                          {item.is_available ? 'Available' : 'Unavailable'}
-                        </button>
-                        <span className="text-[#3F393D]">|</span>
-                        <button
-                          type="button"
-                          disabled={!isAdmin}
-                          onClick={() => void handleToggle(item, 'is_popular')}
-                          className={`font-semibold transition-opacity hover:opacity-80 disabled:opacity-60 ${
-                            item.is_popular ? 'text-copper' : 'text-[#7D7672]'
-                          }`}
-                        >
-                          {item.is_popular ? 'Popular' : 'Standard'}
-                        </button>
-                      </div>
-
-                      {isAdmin && (
-                        <div className="flex items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() => openEditModal(item)}
-                            aria-label={`Edit ${item.name}`}
-                            className="flex h-8 w-8 items-center justify-center rounded-lg text-[#AAA4A0] transition-colors hover:bg-[#242225] hover:text-[#F5F0E8]"
-                          >
-                            <Pencil className="h-4 w-4" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setDeletingItem(item)}
-                            aria-label={`Delete ${item.name}`}
-                            className="flex h-8 w-8 items-center justify-center rounded-lg text-[#AAA4A0] transition-colors hover:bg-rose-500/15 hover:text-rose-300"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  </div>
+      {loading ? (
+        <CardListSkeleton rows={5} />
+      ) : filteredItems.length === 0 ? (
+        <div className="rounded-2xl border border-[#E5EDE3] bg-[#FFFFFF] p-10 text-center">
+          <p className="font-heading text-base font-semibold text-[#252A25]">No items found</p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+          {filteredItems.map((item) => (
+            <article
+              key={item.id}
+              className="flex flex-col overflow-hidden rounded-2xl border border-[#E5EDE3] bg-[#FFFFFF] shadow-xs"
+            >
+              <div className="flex gap-3.5 p-4">
+                <FoodImage
+                  src={item.image_url}
+                  alt={item.name}
+                  className="h-20 w-20 shrink-0 rounded-xl border border-[#E5EDE3]"
+                />
+                <div className="min-w-0 flex-1">
+                  <p className="text-[11px] font-medium text-[#548B55]">
+                    {categoryMap.get(item.category_id)?.name || 'Uncategorized'}
+                  </p>
+                  <h3 className="truncate font-heading text-base font-semibold text-[#252A25]">
+                    {item.name}
+                  </h3>
+                  <p className="mt-0.5 text-sm font-semibold tabular-nums text-[#244B32]">
+                    {formatPKR(item.price)}
+                  </p>
                 </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
+              </div>
 
-      {/* Add / Edit Item Modal */}
+              <div className="flex items-center justify-between gap-2 border-t border-[#EEF3EC] bg-[#FAFDF9] px-4 py-2.5">
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void handleToggle(item, 'is_available')}
+                    className={`rounded-lg border px-2.5 py-1 text-[11px] font-medium transition ${
+                      item.is_available
+                        ? 'border-[#B8DCB9] bg-[#E6F4E7] text-[#244B32]'
+                        : 'border-[#F3CACA] bg-[#FDF1F1] text-[#9F2B2B]'
+                    }`}
+                  >
+                    {item.is_available ? 'In Stock' : 'Sold Out'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleToggle(item, 'is_popular')}
+                    className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition ${
+                      item.is_popular
+                        ? 'border-[#C8DFC6] bg-[#F3F8F1] text-[#244B32]'
+                        : 'border-[#E5EDE3] bg-[#FFFFFF] text-[#747B74]'
+                    }`}
+                  >
+                    <Star
+                      className={`h-3 w-3 ${item.is_popular ? 'fill-[#548B55] text-[#548B55]' : ''}`}
+                    />
+                    Popular
+                  </button>
+                </div>
+
+                {isAdmin && (
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => openEditModal(item)}
+                      className="rounded-lg p-1.5 text-[#5C635C] hover:bg-[#E8F1E5]"
+                      aria-label={`Edit ${item.name}`}
+                    >
+                      <Pencil className="h-4 w-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDeletingItem(item)}
+                      className="rounded-lg p-1.5 text-[#9F2B2B] hover:bg-[#FDF1F1]"
+                      aria-label={`Delete ${item.name}`}
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
+                )}
+              </div>
+            </article>
+          ))}
+        </div>
+      )}
+
       {modalOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#252A25]/45 p-4 backdrop-blur-[2px]"
           role="dialog"
           aria-modal="true"
         >
-          <div className="flex max-h-[90vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-[#2D2A2E] bg-[#1C1B1D] shadow-2xl">
-            <div className="flex items-center justify-between border-b border-[#2D2A2E] px-6 py-4">
-              <h2 className="font-display text-xl font-semibold text-[#F5F0E8]">
+          <div className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-[#E5EDE3] bg-[#FFFFFF] shadow-2xl">
+            <div className="sticky top-0 flex items-center justify-between border-b border-[#E5EDE3] bg-[#FFFFFF] px-6 py-4">
+              <h2 className="font-heading text-lg font-semibold text-[#252A25]">
                 {editingItem ? 'Edit Menu Item' : 'Add Menu Item'}
               </h2>
               <button
                 type="button"
                 onClick={() => setModalOpen(false)}
-                className="rounded-lg p-1.5 text-[#AAA4A0] transition-colors hover:bg-[#242225] hover:text-[#F5F0E8]"
+                className="rounded-lg p-1.5 text-[#747B74] hover:bg-[#F3F8F1]"
               >
-                <X className="h-5 w-5" />
+                <X className="h-4.5 w-4.5" />
               </button>
             </div>
+            <form onSubmit={handleSave} className="space-y-4 px-6 py-5">
+              <div>
+                <label className="mb-1 block text-xs font-medium text-[#5C635C]">Item Name *</label>
+                <input
+                  type="text"
+                  required
+                  value={form.name}
+                  onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))}
+                  className="w-full rounded-xl border border-[#E5EDE3] px-3.5 py-2.5 text-sm text-[#252A25] focus:border-[#548B55] focus:outline-none"
+                />
+              </div>
 
-            <form onSubmit={handleSave} className="kds-scroll flex-1 space-y-4 overflow-y-auto px-6 py-5">
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <div className="sm:col-span-2">
-                  <label className="block text-sm font-medium text-[#F5F0E8]">Item Name *</label>
-                  <input
-                    type="text"
-                    required
-                    value={form.name}
-                    onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))}
-                    className={inputClass}
-                  />
-                </div>
-
                 <div>
-                  <label className="block text-sm font-medium text-[#F5F0E8]">Category *</label>
+                  <label className="mb-1 block text-xs font-medium text-[#5C635C]">Category *</label>
                   <select
                     required
                     value={form.category_id}
                     onChange={(e) => setForm((p) => ({ ...p, category_id: e.target.value }))}
-                    className={inputClass}
+                    className="w-full rounded-xl border border-[#E5EDE3] px-3.5 py-2.5 text-sm text-[#252A25] focus:border-[#548B55] focus:outline-none"
                   >
-                    {categories.map((c) => (
-                      <option key={c.id} value={c.id} className="bg-[#1C1B1D] text-[#F5F0E8]">
-                        {c.name}
+                    {categories.map((cat) => (
+                      <option key={cat.id} value={cat.id}>
+                        {cat.name}
                       </option>
                     ))}
                   </select>
                 </div>
-
                 <div>
-                  <label className="block text-sm font-medium text-[#F5F0E8]">Price (PKR) *</label>
+                  <label className="mb-1 block text-xs font-medium text-[#5C635C]">
+                    Price (PKR) *
+                  </label>
                   <input
                     type="number"
                     required
                     min="0"
-                    step="1"
                     value={form.price}
                     onChange={(e) => setForm((p) => ({ ...p, price: e.target.value }))}
-                    className={`${inputClass} font-mono tabular-nums`}
+                    className="w-full rounded-xl border border-[#E5EDE3] px-3.5 py-2.5 text-sm tabular-nums text-[#252A25] focus:border-[#548B55] focus:outline-none"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-[#F5F0E8]">Description</label>
+                <label className="mb-1 block text-xs font-medium text-[#5C635C]">Description</label>
                 <textarea
                   rows={2}
                   value={form.description}
                   onChange={(e) => setForm((p) => ({ ...p, description: e.target.value }))}
-                  className="ring-accent mt-1.5 w-full rounded-xl border border-[#2D2A2E] bg-[#111112] px-3.5 py-2.5 text-sm text-[#F5F0E8] placeholder:text-[#7D7672] focus:outline-none"
+                  className="w-full rounded-xl border border-[#E5EDE3] px-3.5 py-2 text-sm text-[#252A25] focus:border-[#548B55] focus:outline-none"
                 />
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-[#F5F0E8]">Food Image</label>
-                <div className="mt-1.5 flex flex-col gap-2 sm:flex-row">
+                <label className="mb-1 block text-xs font-medium text-[#5C635C]">Image URL</label>
+                <div className="flex gap-2">
                   <input
                     type="url"
                     value={form.image_url}
                     onChange={(e) => setForm((p) => ({ ...p, image_url: e.target.value }))}
-                    placeholder="https://... or upload below"
-                    className="ring-accent min-h-[42px] flex-1 rounded-xl border border-[#2D2A2E] bg-[#111112] px-3.5 text-sm text-[#F5F0E8] placeholder:text-[#7D7672] focus:outline-none"
+                    placeholder="https://..."
+                    className="flex-1 rounded-xl border border-[#E5EDE3] px-3.5 py-2 text-sm text-[#252A25] focus:border-[#548B55] focus:outline-none"
                   />
-                  <label className="inline-flex min-h-[42px] cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[#3F393D] bg-[#242225] px-4 text-xs font-medium text-[#F5F0E8] transition-colors hover:bg-[#2C292D] whitespace-nowrap">
-                    <Upload className="h-4 w-4 text-copper" />
-                    <span>{uploading ? 'Uploading...' : 'Upload'}</span>
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[#D5E6D2] bg-[#F3F8F1] px-3 py-2 text-xs font-medium text-[#244B32]">
+                    <Upload className="h-3.5 w-3.5" />
+                    {uploading ? '...' : 'Upload'}
                     <input
                       type="file"
-                      accept="image/jpeg,image/png,image/webp,image/gif"
+                      accept="image/*"
                       onChange={handleImageUpload}
                       disabled={uploading}
                       className="sr-only"
@@ -487,66 +439,53 @@ export function MenuManagementPage() {
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-6 pt-1">
-                <label className="flex cursor-pointer items-center gap-2 text-sm text-[#F5F0E8]">
+              <div className="flex flex-wrap items-center gap-5">
+                <label className="flex cursor-pointer items-center gap-2 text-sm text-[#252A25]">
                   <input
                     type="checkbox"
                     checked={form.is_available}
                     onChange={(e) => setForm((p) => ({ ...p, is_available: e.target.checked }))}
-                    className="h-4 w-4 rounded border-[#3F393D] bg-[#111112] accent-[var(--accent)]"
+                    className="h-4 w-4 rounded border-[#C9D6C6] accent-[#548B55]"
                   />
-                  Available for ordering
+                  Available
                 </label>
-
-                <label className="flex cursor-pointer items-center gap-2 text-sm text-[#F5F0E8]">
+                <label className="flex cursor-pointer items-center gap-2 text-sm text-[#252A25]">
                   <input
                     type="checkbox"
                     checked={form.is_popular}
                     onChange={(e) => setForm((p) => ({ ...p, is_popular: e.target.checked }))}
-                    className="h-4 w-4 rounded border-[#3F393D] bg-[#111112] accent-[var(--accent)]"
+                    className="h-4 w-4 rounded border-[#C9D6C6] accent-[#548B55]"
                   />
-                  Mark as bestseller
+                  Popular / Featured
                 </label>
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-[#F5F0E8]">
-                  Display Order
-                </label>
-                <input
-                  type="number"
-                  value={form.display_order}
-                  onChange={(e) => setForm((p) => ({ ...p, display_order: e.target.value }))}
-                  className="ring-accent mt-1.5 min-h-[42px] w-28 rounded-xl border border-[#2D2A2E] bg-[#111112] px-3.5 font-mono text-sm text-[#F5F0E8] tabular-nums focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium text-[#F5F0E8]">
-                  Customizations JSON (optional)
+                <label className="mb-1 block text-xs font-medium text-[#5C635C]">
+                  Options JSON (optional)
                 </label>
                 <textarea
-                  rows={3}
+                  rows={4}
                   value={form.options_text}
                   onChange={(e) => setForm((p) => ({ ...p, options_text: e.target.value }))}
-                  className="ring-accent mt-1.5 w-full rounded-xl border border-[#2D2A2E] bg-[#111112] px-3.5 py-2 font-mono text-xs text-[#F5F0E8] focus:outline-none"
+                  className="w-full rounded-xl border border-[#E5EDE3] bg-[#FAFDF9] px-3 py-2 font-mono text-xs text-[#252A25] focus:border-[#548B55] focus:outline-none"
                 />
               </div>
 
-              <div className="flex justify-end gap-2.5 border-t border-[#2D2A2E] pt-4">
+              <div className="flex justify-end gap-2 border-t border-[#E5EDE3] pt-4">
                 <button
                   type="button"
                   onClick={() => setModalOpen(false)}
-                  className="min-h-[42px] rounded-xl border border-[#3F393D] bg-[#242225] px-4 text-sm font-medium text-[#F5F0E8] transition-colors hover:bg-[#2C292D]"
+                  className="rounded-xl border border-[#E5EDE3] px-4 py-2 text-sm font-medium text-[#252A25] hover:bg-[#F3F8F1]"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={saving || uploading}
-                  className="bg-accent min-h-[42px] rounded-xl px-5 text-sm font-semibold text-accent-ink transition-colors disabled:opacity-60"
+                  className="btn-accent rounded-xl px-5 py-2 text-sm font-medium"
                 >
-                  {saving ? 'Saving...' : editingItem ? 'Save Changes' : 'Create Item'}
+                  {saving ? 'Saving...' : 'Save Item'}
                 </button>
               </div>
             </form>
@@ -557,10 +496,10 @@ export function MenuManagementPage() {
       <ConfirmDialog
         open={Boolean(deletingItem)}
         title="Delete menu item?"
-        description={`"${deletingItem?.name || ''}" will be permanently removed from your menu. Past orders keep their price and name snapshots.`}
+        description={`"${deletingItem?.name || ''}" will be removed from the menu. Past orders remain unaffected.`}
         confirmLabel="Delete Item"
         destructive
-        busy={deleting}
+        loading={deleting}
         onConfirm={() => void handleConfirmDelete()}
         onCancel={() => setDeletingItem(null)}
       />

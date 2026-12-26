@@ -10,6 +10,12 @@ export type OrderStatus =
   | 'completed'
   | 'cancelled';
 
+export type PaymentMethod = 'cash' | 'easypaisa' | 'bank_transfer';
+
+export type PaymentStatus = 'unpaid' | 'pending_verification' | 'paid' | 'rejected';
+
+export type WaiterCallStatus = 'pending' | 'acknowledged' | 'resolved';
+
 export interface Restaurant {
   id: string;
   name: string;
@@ -38,6 +44,21 @@ export interface RestaurantSettings {
   dine_in_enabled: boolean;
   takeaway_enabled: boolean;
   require_table_pin?: boolean;
+  // Extended features
+  google_review_url?: string | null;
+  easypaisa_account_title?: string | null;
+  easypaisa_account_number?: string | null;
+  bank_name?: string | null;
+  bank_account_title?: string | null;
+  bank_account_number?: string | null;
+  bank_iban?: string | null;
+  payment_instructions?: string | null;
+  online_payments_enabled?: boolean;
+  reviews_enabled?: boolean;
+  waiter_calls_enabled?: boolean;
+  marketing_consent_label?: string | null;
+  whatsapp_cloud_enabled?: boolean;
+  whatsapp_default_template_name?: string | null;
   updated_at?: string;
 }
 
@@ -142,6 +163,34 @@ export interface OrderStatusHistoryEntry {
   created_at: string;
 }
 
+export interface CustomerReview {
+  id: string;
+  restaurant_id?: string;
+  order_id?: string;
+  order_number?: string;
+  customer_name?: string;
+  rating: number;
+  feedback: string | null;
+  admin_response: string | null;
+  responded_by?: string | null;
+  responded_at: string | null;
+  created_at: string;
+}
+
+export interface WaiterCall {
+  id: string;
+  restaurant_id: string;
+  table_id: string | null;
+  table_code_snapshot: string;
+  status: WaiterCallStatus;
+  note: string | null;
+  acknowledged_by: string | null;
+  acknowledged_at: string | null;
+  resolved_by: string | null;
+  resolved_at: string | null;
+  created_at: string;
+}
+
 export interface StaffOrder {
   id: string;
   restaurant_id: string;
@@ -153,7 +202,13 @@ export interface StaffOrder {
   customer_name: string;
   customer_phone: string | null;
   special_instructions: string | null;
-  payment_method: 'cash';
+  payment_method: PaymentMethod;
+  payment_status?: PaymentStatus;
+  payment_reference?: string | null;
+  payment_receipt_path?: string | null;
+  payment_verified_by?: string | null;
+  payment_verified_at?: string | null;
+  payment_rejection_reason?: string | null;
   subtotal: number;
   tax_amount: number;
   service_charge_amount: number;
@@ -174,7 +229,10 @@ export interface PublicTrackedOrder {
   customer_name: string;
   customer_phone_masked: string | null;
   special_instructions: string | null;
-  payment_method: 'cash';
+  payment_method: PaymentMethod;
+  payment_status?: PaymentStatus;
+  payment_reference?: string | null;
+  payment_rejection_reason?: string | null;
   subtotal: number;
   tax_amount: number;
   service_charge_amount: number;
@@ -183,8 +241,12 @@ export interface PublicTrackedOrder {
   created_at: string;
   updated_at: string;
   restaurant_name: string;
+  restaurant_logo_url?: string | null;
   restaurant_phone: string | null;
   restaurant_address: string | null;
+  google_review_url?: string | null;
+  reviews_enabled?: boolean;
+  review?: CustomerReview | null;
   items: OrderItem[];
   history: OrderStatusHistoryEntry[];
 }
@@ -197,6 +259,8 @@ export interface PlaceOrderResponse {
   tax_amount: number;
   service_charge_amount: number;
   total_amount: number;
+  payment_method?: PaymentMethod;
+  payment_status?: PaymentStatus;
   status: OrderStatus;
   created_at: string;
   duplicate?: boolean;
@@ -231,6 +295,8 @@ export type CampaignChannel = 'click_to_chat' | 'cloud_api';
 export type CampaignRecipientStatus =
   | 'queued'
   | 'opened_in_whatsapp'
+  | 'manually_confirmed'
+  | 'skipped'
   | 'api_submitted'
   | 'delivered'
   | 'failed'
@@ -240,6 +306,7 @@ export interface CustomerRecord {
   id: string;
   restaurant_id: string;
   phone_normalized: string;
+  phone_e164?: string | null;
   phone_display: string;
   full_name: string | null;
   first_order_at: string;
@@ -277,9 +344,12 @@ export interface MarketingCampaign {
   template_id: string | null;
   total_recipients: number;
   opened_count: number;
+  confirmed_count?: number;
+  skipped_count?: number;
   submitted_count: number;
   delivered_count: number;
   failed_count: number;
+  is_paused?: boolean;
   created_by: string | null;
   created_at: string;
 }
@@ -290,10 +360,14 @@ export interface MarketingCampaignRecipient {
   restaurant_id: string;
   customer_id: string;
   phone_normalized: string;
+  customer_name?: string | null;
   rendered_message: string;
   status: CampaignRecipientStatus;
   error_message: string | null;
   opened_at: string | null;
+  confirmed_at?: string | null;
+  skipped_at?: string | null;
   created_at: string;
   updated_at: string;
 }
+

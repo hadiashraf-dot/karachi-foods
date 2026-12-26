@@ -19,7 +19,8 @@ function isMissingRelationError(error: { code?: string; message?: string } | nul
 }
 
 /**
- * Normalize Pakistani mobile numbers to canonical 03XXXXXXXXX (11 digits).
+ * Normalize Pakistani mobile numbers to canonical 03XXXXXXXXX (11 digits)
+ * so CRM deduplication remains 100% compatible with existing customer rows.
  */
 export function normalizePkPhoneForCrm(raw: string | null | undefined): string | null {
   if (!raw) return null;
@@ -33,6 +34,21 @@ export function normalizePkPhoneForCrm(raw: string | null | undefined): string |
     digits = `0${digits}`;
   }
   return digits.length >= 10 ? digits : null;
+}
+
+/**
+ * Format Pakistani mobile number in international E.164 format (+923XXXXXXXXX).
+ */
+export function formatPkPhoneE164(raw: string | null | undefined): string {
+  const norm = normalizePkPhoneForCrm(raw);
+  if (!norm) return (raw || '').trim();
+  if (norm.startsWith('03') && norm.length === 11) {
+    return `+92${norm.slice(1)}`;
+  }
+  if (norm.startsWith('92') && norm.length >= 11) {
+    return `+${norm}`;
+  }
+  return norm.startsWith('+') ? norm : `+${norm}`;
 }
 
 /**
@@ -105,6 +121,10 @@ export async function fetchCrmCustomers(restaurantId: string): Promise<{
     supported: true,
     customers: ((data || []) as Array<Record<string, unknown>>).map((row) => ({
       ...(row as unknown as CustomerRecord),
+      phone_e164:
+        typeof row.phone_e164 === 'string' && row.phone_e164
+          ? row.phone_e164
+          : formatPkPhoneE164(String(row.phone_normalized || '')),
       total_orders: Number(row.total_orders) || 0,
       total_spent: Number(row.total_spent) || 0,
     })),
@@ -139,6 +159,7 @@ export async function updateCustomerConsent(
   if (error) throw new Error(error.message);
   return {
     ...(data as CustomerRecord),
+    phone_e164: formatPkPhoneE164((data as CustomerRecord).phone_normalized),
     total_orders: Number((data as CustomerRecord).total_orders) || 0,
     total_spent: Number((data as CustomerRecord).total_spent) || 0,
   };
@@ -355,16 +376,141 @@ export async function markRecipientOpenedInWhatsApp(
     .eq('id', recipientId);
 
   if (error) throw new Error(error.message);
+  await syncCampaignCounts(campaignId);
+}
 
-  // Recount opened recipients accurately from persisted rows
-  const { count } = await sb
+/**
+ * Updates a campaign recipient's manual workflow status (opened_in_whatsapp,
+ * manually_confirmed, skipped, or queued). Safely falls back to local queue
+ * metadata if the optional 20261226_free_whatsapp_manual_statuses.sql migration
+ * has not been applied to the existing database yet.
+ */
+export async function updateCampaignRecipientManualStatus(
+  campaignId: string,
+  recipientId: string,
+  status: 'queued' | 'opened_in_whatsapp' | 'manually_confirmed' | 'skipped'
+): Promise<{ persistedToDb: boolean }> {
+  const sb = requireSupabase();
+  const now = new Date().toISOString();
+  const patch: Record<string, unknown> = { status, updated_at: now };
+  if (status === 'opened_in_whatsapp') patch.opened_at = now;
+  if (status === 'manually_confirmed') patch.confirmed_at = now;
+  if (status === 'skipped') patch.skipped_at = now;
+
+  const { error } = await sb
     .from('marketing_campaign_recipients')
-    .select('id', { count: 'exact', head: true })
-    .eq('campaign_id', campaignId)
-    .eq('status', 'opened_in_whatsapp');
+    .update(patch)
+    .eq('id', recipientId);
 
+  if (error) {
+    // If column/constraint migration isn't applied yet, retry with minimal patch or return local-only signal
+    const isConstraintOrColumnError =
+      error.code === '23514' ||
+      error.code === '42703' ||
+      error.code === 'PGRST204' ||
+      /check constraint|column .* does not exist/i.test(error.message || '');
+
+    if (isConstraintOrColumnError) {
+      if (status === 'manually_confirmed') {
+        const retry = await sb
+          .from('marketing_campaign_recipients')
+          .update({ status: 'opened_in_whatsapp', updated_at: now })
+          .eq('id', recipientId);
+        if (!retry.error) {
+          await syncCampaignCounts(campaignId);
+        }
+      }
+      return { persistedToDb: false };
+    }
+    throw new Error(error.message);
+  }
+
+  await syncCampaignCounts(campaignId);
+  return { persistedToDb: true };
+}
+
+export async function setCampaignPaused(
+  campaignId: string,
+  isPaused: boolean
+): Promise<boolean> {
+  const sb = requireSupabase();
+  const { error } = await sb
+    .from('marketing_campaigns')
+    .update({ is_paused: isPaused })
+    .eq('id', campaignId);
+
+  if (error) {
+    if (error.code === '42703' || error.code === 'PGRST204') {
+      return false;
+    }
+    throw new Error(error.message);
+  }
+  return true;
+}
+
+async function syncCampaignCounts(campaignId: string): Promise<void> {
+  const sb = requireSupabase();
+  const { data } = await sb
+    .from('marketing_campaign_recipients')
+    .select('status')
+    .eq('campaign_id', campaignId);
+
+  const rows = (data || []) as Array<{ status: string }>;
+  const openedCount = rows.filter(
+    (r) => r.status === 'opened_in_whatsapp' || r.status === 'manually_confirmed'
+  ).length;
+  const confirmedCount = rows.filter((r) => r.status === 'manually_confirmed').length;
+  const skippedCount = rows.filter((r) => r.status === 'skipped').length;
+  const failedCount = rows.filter((r) => r.status === 'failed').length;
+
+  // Update core columns that always exist
   await sb
     .from('marketing_campaigns')
-    .update({ opened_count: count || 0 })
+    .update({ opened_count: openedCount, failed_count: failedCount })
+    .eq('id', campaignId);
+
+  // Best-effort update of optional columns added by 20261226_free_whatsapp_manual_statuses.sql
+  await sb
+    .from('marketing_campaigns')
+    .update({ confirmed_count: confirmedCount, skipped_count: skippedCount })
     .eq('id', campaignId);
 }
+
+const LOCAL_QUEUE_KEY = 'kf_wa_manual_queue_state';
+
+export function saveLocalQueueState(
+  campaignId: string,
+  state: {
+    statuses: Record<string, CampaignRecipientStatus>;
+    paused: boolean;
+    currentIndex: number;
+  }
+): void {
+  try {
+    const raw = window.localStorage.getItem(LOCAL_QUEUE_KEY);
+    const parsed = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
+    parsed[campaignId] = state;
+    window.localStorage.setItem(LOCAL_QUEUE_KEY, JSON.stringify(parsed));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function loadLocalQueueState(campaignId: string): {
+  statuses: Record<string, CampaignRecipientStatus>;
+  paused: boolean;
+  currentIndex: number;
+} | null {
+  try {
+    const raw = window.localStorage.getItem(LOCAL_QUEUE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Record<
+      string,
+      { statuses: Record<string, CampaignRecipientStatus>; paused: boolean; currentIndex: number }
+    >;
+    return parsed[campaignId] || null;
+  } catch {
+    return null;
+  }
+}
+

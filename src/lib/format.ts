@@ -1,4 +1,4 @@
-import type { OrderStatus } from '../types/database';
+import type { OrderStatus, PaymentMethod, PaymentStatus } from '../types/database';
 
 /**
  * Format any numeric value as Pakistani Rupees (PKR / Rs.).
@@ -41,44 +41,80 @@ export const ORDER_STATUS_META: Record<
   pending: {
     label: 'New',
     customerLabel: 'Order Placed',
-    textClass: 'text-[#E3A982]',
-    bgClass: 'bg-[#C58B68]/15',
-    borderClass: 'border-[#C58B68]/35',
+    textClass: 'text-[#8A5A10]',
+    bgClass: 'bg-[#FEF7E6]',
+    borderClass: 'border-[#F3DFB1]',
   },
   confirmed: {
     label: 'Confirmed',
     customerLabel: 'Order Confirmed',
-    textClass: 'text-[#F5F0E8]',
-    bgClass: 'bg-[#7A263A]/25',
-    borderClass: 'border-[#7A263A]/50',
+    textClass: 'text-[#244B32]',
+    bgClass: 'bg-[#F3F8F1]',
+    borderClass: 'border-[#D5E6D2]',
   },
   preparing: {
     label: 'Preparing',
     customerLabel: 'Preparing',
-    textClass: 'text-[#D49C7A]',
-    bgClass: 'bg-[#7A263A]/20',
-    borderClass: 'border-[#C58B68]/40',
+    textClass: 'text-[#1F5368]',
+    bgClass: 'bg-[#EEF6F9]',
+    borderClass: 'border-[#CCE2EC]',
   },
   ready: {
     label: 'Ready',
     customerLabel: 'Ready',
-    textClass: 'text-emerald-200',
-    bgClass: 'bg-emerald-500/14',
-    borderClass: 'border-emerald-500/35',
+    textClass: 'text-[#244B32]',
+    bgClass: 'bg-[#E6F4E7]',
+    borderClass: 'border-[#B8DCB9]',
   },
   completed: {
     label: 'Completed',
     customerLabel: 'Completed',
-    textClass: 'text-[#AAA4A0]',
-    bgClass: 'bg-[#2C292D]',
-    borderClass: 'border-[#3F393D]',
+    textClass: 'text-[#4B534B]',
+    bgClass: 'bg-[#F3F5F3]',
+    borderClass: 'border-[#E0E6DF]',
   },
   cancelled: {
     label: 'Cancelled',
     customerLabel: 'Cancelled',
-    textClass: 'text-rose-200',
-    bgClass: 'bg-rose-950/50',
-    borderClass: 'border-rose-500/35',
+    textClass: 'text-[#9F2B2B]',
+    bgClass: 'bg-[#FDF1F1]',
+    borderClass: 'border-[#F3CACA]',
+  },
+};
+
+export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
+  cash: 'Cash / Pay at Restaurant',
+  easypaisa: 'Easypaisa',
+  bank_transfer: 'Bank Transfer',
+};
+
+export const PAYMENT_STATUS_META: Record<
+  PaymentStatus,
+  { label: string; textClass: string; bgClass: string; borderClass: string }
+> = {
+  unpaid: {
+    label: 'Unpaid',
+    textClass: 'text-[#5A625A]',
+    bgClass: 'bg-[#F4F6F4]',
+    borderClass: 'border-[#E2E8E1]',
+  },
+  pending_verification: {
+    label: 'Pending Verification',
+    textClass: 'text-[#8A5A10]',
+    bgClass: 'bg-[#FEF7E6]',
+    borderClass: 'border-[#F3DFB1]',
+  },
+  paid: {
+    label: 'Paid (Verified)',
+    textClass: 'text-[#244B32]',
+    bgClass: 'bg-[#E6F4E7]',
+    borderClass: 'border-[#B8DCB9]',
+  },
+  rejected: {
+    label: 'Rejected',
+    textClass: 'text-[#9F2B2B]',
+    bgClass: 'bg-[#FDF1F1]',
+    borderClass: 'border-[#F3CACA]',
   },
 };
 

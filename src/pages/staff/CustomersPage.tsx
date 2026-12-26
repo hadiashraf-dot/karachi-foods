@@ -1,73 +1,102 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  CheckSquare,
-  ChevronDown,
-  ChevronUp,
-  Database,
+  AlertCircle,
+  Check,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   ExternalLink,
-  MessageCircle,
-  Pencil,
-  Plus,
+  History,
+  Loader2,
+  MessageSquareText,
+  Pause,
+  Play,
   RefreshCw,
   Search,
-  Send,
-  ShieldAlert,
-  Square,
-  Trash2,
-  UserCheck,
+  SkipForward,
   Users,
   X,
 } from 'lucide-react';
 import { StaffLayout } from '../../components/staff/StaffLayout';
-import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
-import { TableRowsSkeleton } from '../../components/ui/LoadingSkeleton';
+import { CardListSkeleton } from '../../components/ui/LoadingSkeleton';
 import { useAuth } from '../../context/AuthContext';
 import { useBranding } from '../../context/BrandingContext';
 import { useToast } from '../../context/ToastContext';
 import {
   buildWhatsAppClickToChatUrl,
   createClickToChatCampaign,
-  deleteWhatsAppTemplate,
   fetchCampaignRecipients,
   fetchCrmCustomers,
   fetchCustomerOrderHistory,
   fetchMarketingCampaigns,
   fetchWhatsAppTemplates,
-  markRecipientOpenedInWhatsApp,
+  formatPkPhoneE164,
+  loadLocalQueueState,
   renderWhatsAppMessage,
-  saveWhatsAppTemplate,
-  toWhatsAppNumber,
+  saveLocalQueueState,
+  setCampaignPaused,
+  updateCampaignRecipientManualStatus,
   updateCustomerConsent,
 } from '../../services/crmService';
-import { getReadableError } from '../../services/supabase';
 import { formatOrderDateTime, formatPKR } from '../../lib/format';
 import type {
+  CampaignRecipientStatus,
   CustomerRecord,
   MarketingCampaign,
   MarketingCampaignRecipient,
   StaffOrder,
   WhatsAppTemplate,
-  WhatsAppTemplateCategory,
 } from '../../types/database';
 
-type CrmTab = 'customers' | 'messages' | 'campaigns' | 'templates';
-type CustomerFilter = 'all' | 'new' | 'returning' | 'recent' | 'inactive';
+type FilterKey = 'all' | 'opted_in' | 'new' | 'returning' | 'recent' | 'inactive';
 
-const TEMPLATE_CATEGORIES: Array<{ value: WhatsAppTemplateCategory; label: string }> = [
-  { value: 'thank_you', label: 'Thank You' },
-  { value: 'new_item', label: 'New Menu Item' },
-  { value: 'promo', label: 'Promotional Offer' },
-  { value: 'discount', label: 'Discount' },
-  { value: 'greeting', label: 'Eid / Ramadan Greeting' },
-  { value: 'custom', label: 'Custom' },
-];
+const VARIABLE_TOKENS = [
+  '{customer_name}',
+  '{restaurant_name}',
+  '{last_order}',
+  '{order_number}',
+] as const;
 
-const VARIABLES = ['{customer_name}', '{restaurant_name}', '{last_order}', '{order_number}'];
+const STATUS_BADGE: Record<
+  string,
+  { label: string; className: string }
+> = {
+  queued: {
+    label: 'Pending',
+    className: 'border-[#E5EDE3] bg-[#F3F8F1] text-[#5C635C]',
+  },
+  opened_in_whatsapp: {
+    label: 'Opened',
+    className: 'border-[#F3DFB1] bg-[#FEF7E6] text-[#8A5A10]',
+  },
+  manually_confirmed: {
+    label: 'Manually Confirmed',
+    className: 'border-[#B8DCB9] bg-[#E6F4E7] text-[#244B32]',
+  },
+  skipped: {
+    label: 'Skipped',
+    className: 'border-[#E0E6DF] bg-[#F3F5F3] text-[#667066]',
+  },
+  failed: {
+    label: 'Invalid Number',
+    className: 'border-[#F3CACA] bg-[#FDF1F1] text-[#9F2B2B]',
+  },
+  skipped_opt_out: {
+    label: 'Opted Out',
+    className: 'border-[#E0E6DF] bg-[#F3F5F3] text-[#667066]',
+  },
+  api_submitted: {
+    label: 'Legacy Submitted',
+    className: 'border-[#D5E6D2] bg-[#F3F8F1] text-[#244B32]',
+  },
+  delivered: {
+    label: 'Legacy Delivered',
+    className: 'border-[#B8DCB9] bg-[#E6F4E7] text-[#244B32]',
+  },
+};
 
-function daysSince(iso: string): number {
-  const diff = Date.now() - new Date(iso).getTime();
-  return Math.max(0, Math.floor(diff / (1000 * 60 * 60 * 24)));
+function getBadge(status: CampaignRecipientStatus) {
+  return STATUS_BADGE[status] || STATUS_BADGE.queued;
 }
 
 export function CustomersPage() {
@@ -75,51 +104,49 @@ export function CustomersPage() {
   const { branding } = useBranding();
   const { showToast } = useToast();
 
-  const [activeTab, setActiveTab] = useState<CrmTab>('customers');
+  const [customers, setCustomers] = useState<CustomerRecord[]>([]);
+  const [templates, setTemplates] = useState<WhatsAppTemplate[]>([]);
+  const [campaigns, setCampaigns] = useState<MarketingCampaign[]>([]);
   const [supported, setSupported] = useState(true);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const [customers, setCustomers] = useState<CustomerRecord[]>([]);
-  const [templates, setTemplates] = useState<WhatsAppTemplate[]>([]);
-  const [campaigns, setCampaigns] = useState<MarketingCampaign[]>([]);
-
-  // Customers tab state
-  const [searchQuery, setSearchQuery] = useState('');
-  const [customerFilter, setCustomerFilter] = useState<CustomerFilter>('all');
-  const [expandedCustomerId, setExpandedCustomerId] = useState<string | null>(null);
-  const [orderHistoryMap, setOrderHistoryMap] = useState<Record<string, StaffOrder[]>>({});
-  const [loadingHistoryId, setLoadingHistoryId] = useState<string | null>(null);
-
-  // WhatsApp composer state
+  const [tab, setTab] = useState<'customers' | 'campaign' | 'history'>('customers');
+  const [search, setSearch] = useState('');
+  const [filter, setFilter] = useState<FilterKey>('all');
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+
+  // Campaign composer
   const [campaignName, setCampaignName] = useState('');
-  const [selectedTemplateId, setSelectedTemplateId] = useState<string>('');
+  const [selectedTemplateId, setSelectedTemplateId] = useState('');
   const [messageBody, setMessageBody] = useState(
-    'Assalam-o-Alaikum {customer_name}! Thank you for ordering from {restaurant_name}. We hope you enjoyed your meal and look forward to serving you again!'
+    'Assalam-o-Alaikum {customer_name}! Thank you for ordering from {restaurant_name}. We look forward to serving you again!'
   );
-  const [isTransactionalSend, setIsTransactionalSend] = useState(false);
-  const [creatingCampaign, setCreatingCampaign] = useState(false);
+  const [previewIdx, setPreviewIdx] = useState(0);
+  const [startingCampaign, setStartingCampaign] = useState(false);
+
+  // Active free manual WhatsApp Web queue
   const [activeQueue, setActiveQueue] = useState<{
     campaign: MarketingCampaign;
     recipients: MarketingCampaignRecipient[];
   } | null>(null);
+  const [queueIndex, setQueueIndex] = useState(0);
+  const [queuePaused, setQueuePaused] = useState(false);
+  const [popupBlocked, setPopupBlocked] = useState(false);
+  const [statusSyncNote, setStatusSyncNote] = useState<string | null>(null);
 
-  // Campaigns tab state
-  const [expandedCampaignId, setExpandedCampaignId] = useState<string | null>(null);
-  const [campaignRecipientsMap, setCampaignRecipientsMap] = useState<
-    Record<string, MarketingCampaignRecipient[]>
-  >({});
+  // Order history modal
+  const [historyCustomer, setHistoryCustomer] = useState<CustomerRecord | null>(null);
+  const [historyOrders, setHistoryOrders] = useState<StaffOrder[]>([]);
+  const [loadingHistory, setLoadingHistory] = useState(false);
 
-  // Templates tab modal state
-  const [tplModalOpen, setTplModalOpen] = useState(false);
-  const [editingTpl, setEditingTpl] = useState<WhatsAppTemplate | null>(null);
-  const [tplTitle, setTplTitle] = useState('');
-  const [tplCategory, setTplCategory] = useState<WhatsAppTemplateCategory>('promo');
-  const [tplBody, setTplBody] = useState('');
-  const [tplTransactional, setTplTransactional] = useState(false);
-  const [savingTpl, setSavingTpl] = useState(false);
-  const [deletingTpl, setDeletingTpl] = useState<WhatsAppTemplate | null>(null);
+  const customerNameById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const c of customers) {
+      map.set(c.id, c.full_name || 'Valued Guest');
+    }
+    return map;
+  }, [customers]);
 
   const loadAll = useCallback(async () => {
     if (!profile?.restaurant_id) return;
@@ -131,13 +158,12 @@ export function CustomersPage() {
         fetchWhatsAppTemplates(profile.restaurant_id),
         fetchMarketingCampaigns(profile.restaurant_id),
       ]);
-      const isSupported = custRes.supported && tplRes.supported && campRes.supported;
-      setSupported(isSupported);
+      setSupported(custRes.supported);
       setCustomers(custRes.customers);
       setTemplates(tplRes.templates);
       setCampaigns(campRes.campaigns);
     } catch (err) {
-      setError(getReadableError(err, 'Unable to load customer records.'));
+      setError(err instanceof Error ? err.message : 'Unable to load CRM data.');
     } finally {
       setLoading(false);
     }
@@ -147,92 +173,51 @@ export function CustomersPage() {
     void loadAll();
   }, [loadAll]);
 
-  const customerMap = useMemo(
-    () => new Map(customers.map((c) => [c.id, c])),
-    [customers]
+  const nowMs = Date.now();
+  const filteredCustomers = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return customers.filter((c) => {
+      const e164 = formatPkPhoneE164(c.phone_normalized);
+      const matchesSearch =
+        !q ||
+        (c.full_name || '').toLowerCase().includes(q) ||
+        c.phone_normalized.includes(q) ||
+        e164.toLowerCase().includes(q);
+      if (!matchesSearch) return false;
+
+      const daysAgo = (nowMs - new Date(c.last_order_at).getTime()) / (1000 * 60 * 60 * 24);
+      if (filter === 'opted_in') return c.marketing_opt_in && !c.marketing_opt_out_at;
+      if (filter === 'new') return c.total_orders <= 1;
+      if (filter === 'returning') return c.total_orders >= 2;
+      if (filter === 'recent') return daysAgo <= 14;
+      if (filter === 'inactive') return daysAgo >= 30;
+      return true;
+    });
+  }, [customers, search, filter, nowMs]);
+
+  const eligibleSelected = useMemo(
+    () =>
+      customers.filter(
+        (c) => selectedIds.has(c.id) && c.marketing_opt_in && !c.marketing_opt_out_at
+      ),
+    [customers, selectedIds]
   );
 
-  const kpis = useMemo(() => {
-    const newCount = customers.filter((c) => c.total_orders <= 1).length;
-    const returningCount = customers.filter((c) => c.total_orders >= 2).length;
-    const totalOrders = customers.reduce((s, c) => s + c.total_orders, 0);
-    const optedIn = customers.filter((c) => c.marketing_opt_in).length;
-    return { total: customers.length, newCount, returningCount, totalOrders, optedIn };
-  }, [customers]);
-
-  const filteredCustomers = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return customers.filter((c) => {
-      if (customerFilter === 'new' && c.total_orders > 1) return false;
-      if (customerFilter === 'returning' && c.total_orders < 2) return false;
-      if (customerFilter === 'recent' && daysSince(c.last_order_at) > 14) return false;
-      if (customerFilter === 'inactive' && daysSince(c.last_order_at) < 30) return false;
-      if (!q) return true;
-      return (
-        (c.full_name || '').toLowerCase().includes(q) ||
-        c.phone_display.toLowerCase().includes(q) ||
-        c.phone_normalized.includes(q)
-      );
+  // Persist local queue fallback whenever active queue changes
+  useEffect(() => {
+    if (!activeQueue) return;
+    const statuses: Record<string, CampaignRecipientStatus> = {};
+    for (const r of activeQueue.recipients) {
+      statuses[r.id] = r.status;
+    }
+    saveLocalQueueState(activeQueue.campaign.id, {
+      statuses,
+      paused: queuePaused,
+      currentIndex: queueIndex,
     });
-  }, [customers, searchQuery, customerFilter]);
+  }, [activeQueue, queuePaused, queueIndex]);
 
-  const eligibleMessageCustomers = useMemo(() => {
-    if (isTransactionalSend) {
-      return customers.filter((c) => Boolean(toWhatsAppNumber(c.phone_normalized)));
-    }
-    return customers.filter(
-      (c) => c.marketing_opt_in && Boolean(toWhatsAppNumber(c.phone_normalized))
-    );
-  }, [customers, isTransactionalSend]);
-
-  const toggleExpandCustomer = async (customer: CustomerRecord) => {
-    if (expandedCustomerId === customer.id) {
-      setExpandedCustomerId(null);
-      return;
-    }
-    setExpandedCustomerId(customer.id);
-    if (!orderHistoryMap[customer.id] && profile?.restaurant_id) {
-      setLoadingHistoryId(customer.id);
-      try {
-        const list = await fetchCustomerOrderHistory(
-          profile.restaurant_id,
-          customer.phone_normalized
-        );
-        setOrderHistoryMap((prev) => ({ ...prev, [customer.id]: list }));
-      } catch (err) {
-        showToast(getReadableError(err, 'Unable to load order history.'), 'error');
-      } finally {
-        setLoadingHistoryId(null);
-      }
-    }
-  };
-
-  const handleToggleConsent = async (customer: CustomerRecord) => {
-    try {
-      const updated = await updateCustomerConsent(customer.id, !customer.marketing_opt_in);
-      setCustomers((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
-      showToast(
-        updated.marketing_opt_in
-          ? 'Customer opted in to WhatsApp updates.'
-          : 'Customer opted out of promotional messages.'
-      );
-    } catch (err) {
-      showToast(getReadableError(err, 'Failed to update consent.'), 'error');
-    }
-  };
-
-  const handleSelectTemplate = (templateId: string) => {
-    setSelectedTemplateId(templateId);
-    const tpl = templates.find((t) => t.id === templateId);
-    if (tpl) {
-      setMessageBody(tpl.body);
-      setIsTransactionalSend(tpl.is_transactional);
-      if (!campaignName.trim()) setCampaignName(tpl.title);
-      setSelectedIds(new Set());
-    }
-  };
-
-  const toggleSelectCustomer = (id: string) => {
+  const toggleSelect = (id: string) => {
     setSelectedIds((prev) => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
@@ -241,972 +226,1104 @@ export function CustomersPage() {
     });
   };
 
-  const handleSelectAllEligible = () => {
-    if (selectedIds.size === eligibleMessageCustomers.length && eligibleMessageCustomers.length > 0) {
-      setSelectedIds(new Set());
-    } else {
-      setSelectedIds(new Set(eligibleMessageCustomers.map((c) => c.id)));
+  const selectAllEligible = () => {
+    const eligibleIds = filteredCustomers
+      .filter((c) => c.marketing_opt_in && !c.marketing_opt_out_at)
+      .map((c) => c.id);
+    setSelectedIds(new Set(eligibleIds));
+  };
+
+  const clearSelection = () => {
+    setSelectedIds(new Set());
+  };
+
+  const handleConsentToggle = async (customer: CustomerRecord, optIn: boolean) => {
+    try {
+      const updated = await updateCustomerConsent(customer.id, optIn);
+      setCustomers((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+      if (!optIn) {
+        setSelectedIds((prev) => {
+          const next = new Set(prev);
+          next.delete(customer.id);
+          return next;
+        });
+      }
+      showToast(optIn ? 'Marketing opt-in updated.' : 'Customer opted out.', 'success');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Unable to update consent.', 'error');
     }
   };
 
-  const handlePrepareQueue = async () => {
-    if (!profile?.restaurant_id || !profile.id) return;
-    const chosen = eligibleMessageCustomers.filter((c) => selectedIds.has(c.id));
-    if (chosen.length === 0) {
-      showToast('Select at least one eligible customer.', 'error');
-      return;
-    }
-    if (!messageBody.trim()) {
-      showToast('Enter a WhatsApp message first.', 'error');
-      return;
-    }
-    const label = campaignName.trim() || `WhatsApp ${new Date().toLocaleDateString('en-PK')}`;
-
-    setCreatingCampaign(true);
+  const openOrderHistory = async (customer: CustomerRecord) => {
+    if (!profile?.restaurant_id) return;
+    setHistoryCustomer(customer);
+    setHistoryOrders([]);
+    setLoadingHistory(true);
     try {
-      const res = await createClickToChatCampaign({
-        restaurantId: profile.restaurant_id,
-        createdBy: profile.id,
-        name: label,
-        messageBody: messageBody.trim(),
-        templateId: selectedTemplateId || null,
-        restaurantName: branding.restaurantName,
-        recipients: chosen,
-      });
-      setActiveQueue(res);
-      setCampaigns((prev) => [res.campaign, ...prev]);
-      showToast(`Prepared ${res.recipients.length} WhatsApp link(s). Press Send inside WhatsApp.`);
+      const rows = await fetchCustomerOrderHistory(profile.restaurant_id, customer.phone_normalized);
+      setHistoryOrders(rows);
     } catch (err) {
-      showToast(getReadableError(err, 'Failed to create campaign queue.'), 'error');
+      showToast(err instanceof Error ? err.message : 'Unable to load order history.', 'error');
     } finally {
-      setCreatingCampaign(false);
+      setLoadingHistory(false);
     }
   };
 
-  const handleOpenWhatsAppLink = async (
+  const handleApplyTemplate = (id: string) => {
+    setSelectedTemplateId(id);
+    const tpl = templates.find((t) => t.id === id);
+    if (tpl) setMessageBody(tpl.body);
+  };
+
+  const handleInsertVariable = (token: string) => {
+    setMessageBody((prev) => (prev && !prev.endsWith(' ') ? `${prev} ${token}` : `${prev}${token}`));
+  };
+
+  const openRecipientInWhatsAppWeb = async (
     campaignId: string,
-    recipient: MarketingCampaignRecipient
+    rec: MarketingCampaignRecipient
   ) => {
-    const url = buildWhatsAppClickToChatUrl(recipient.phone_normalized, recipient.rendered_message);
+    const url = buildWhatsAppClickToChatUrl(rec.phone_normalized, rec.rendered_message);
     if (!url) {
-      showToast('Invalid Pakistani phone number for WhatsApp.', 'error');
+      showToast('Invalid Pakistani mobile number for WhatsApp.', 'error');
       return;
     }
-    // Open wa.me in a new tab for user to review & press Send personally
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.target = '_blank';
-    anchor.rel = 'noopener noreferrer';
-    document.body.appendChild(anchor);
-    anchor.click();
-    document.body.removeChild(anchor);
 
-    try {
-      await markRecipientOpenedInWhatsApp(campaignId, recipient.id);
-      setActiveQueue((prev) => {
-        if (!prev || prev.campaign.id !== campaignId) return prev;
-        const nextRecs = prev.recipients.map((r) =>
-          r.id === recipient.id
-            ? { ...r, status: 'opened_in_whatsapp' as const, opened_at: new Date().toISOString() }
-            : r
-        );
-        return {
-          campaign: {
-            ...prev.campaign,
-            opened_count: nextRecs.filter((r) => r.status === 'opened_in_whatsapp').length,
-          },
-          recipients: nextRecs,
-        };
-      });
-      setCampaignRecipientsMap((prev) => {
-        if (!prev[campaignId]) return prev;
-        return {
-          ...prev,
-          [campaignId]: prev[campaignId].map((r) =>
-            r.id === recipient.id
-              ? { ...r, status: 'opened_in_whatsapp' as const, opened_at: new Date().toISOString() }
-              : r
-          ),
-        };
-      });
-      setCampaigns((prev) =>
-        prev.map((camp) =>
-          camp.id === campaignId ? { ...camp, opened_count: camp.opened_count + (recipient.status === 'opened_in_whatsapp' ? 0 : 1) } : camp
-        )
+    // Reuse a named window tab when the browser permits it, keeping one WhatsApp Web session open.
+    const openedWin = window.open(url, 'karachi_foods_wa_chat', 'noopener,noreferrer');
+    if (!openedWin) {
+      setPopupBlocked(true);
+      showToast(
+        'Your browser blocked the new tab. Use the direct "Open Chat" button below to open one customer at a time.',
+        'info'
       );
-    } catch (err) {
-      showToast(getReadableError(err, 'Could not record opened status.'), 'error');
-    }
-  };
-
-  const toggleExpandCampaign = async (campaignId: string) => {
-    if (expandedCampaignId === campaignId) {
-      setExpandedCampaignId(null);
       return;
     }
-    setExpandedCampaignId(campaignId);
-    if (!campaignRecipientsMap[campaignId]) {
+
+    setPopupBlocked(false);
+    setActiveQueue((prev) =>
+      prev
+        ? {
+            ...prev,
+            recipients: prev.recipients.map((r) =>
+              r.id === rec.id && r.status === 'queued'
+                ? { ...r, status: 'opened_in_whatsapp', opened_at: new Date().toISOString() }
+                : r
+            ),
+          }
+        : null
+    );
+
+    if (rec.status === 'queued') {
       try {
-        const list = await fetchCampaignRecipients(campaignId);
-        setCampaignRecipientsMap((prev) => ({ ...prev, [campaignId]: list }));
-      } catch (err) {
-        showToast(getReadableError(err, 'Unable to load campaign recipients.'), 'error');
+        const res = await updateCampaignRecipientManualStatus(
+          campaignId,
+          rec.id,
+          'opened_in_whatsapp'
+        );
+        if (!res.persistedToDb) {
+          setStatusSyncNote(
+            'Optional migration 20261226_free_whatsapp_manual_statuses.sql is not applied yet; manual statuses are saved in this browser.'
+          );
+        }
+      } catch {
+        // Keep workflow uninterrupted
       }
     }
   };
 
-  const openTemplateModal = (tpl?: WhatsAppTemplate) => {
-    if (tpl) {
-      setEditingTpl(tpl);
-      setTplTitle(tpl.title);
-      setTplCategory(tpl.category);
-      setTplBody(tpl.body);
-      setTplTransactional(tpl.is_transactional);
-    } else {
-      setEditingTpl(null);
-      setTplTitle('');
-      setTplCategory('promo');
-      setTplBody('');
-      setTplTransactional(false);
+  // ONE MAIN "START CAMPAIGN" BUTTON (100% Free Official wa.me Click-to-Chat)
+  const handleStartCampaign = async () => {
+    if (!profile?.restaurant_id || !profile?.id) return;
+    if (eligibleSelected.length === 0) {
+      showToast('Select at least one opted-in customer before starting a campaign.', 'error');
+      return;
     }
-    setTplModalOpen(true);
-  };
+    if (!messageBody.trim()) {
+      showToast('Write a message before starting the campaign.', 'error');
+      return;
+    }
 
-  const handleSaveTemplate = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!profile?.restaurant_id || !tplTitle.trim() || !tplBody.trim()) return;
-    setSavingTpl(true);
+    const name = campaignName.trim() || `WhatsApp Campaign ${new Date().toLocaleDateString('en-PK')}`;
+    setStartingCampaign(true);
+    setPopupBlocked(false);
+    setStatusSyncNote(null);
+
     try {
-      await saveWhatsAppTemplate(
-        {
-          restaurant_id: profile.restaurant_id,
-          title: tplTitle.trim(),
-          category: tplCategory,
-          body: tplBody.trim(),
-          is_transactional: tplTransactional,
-        },
-        editingTpl?.id
+      const created = await createClickToChatCampaign({
+        restaurantId: profile.restaurant_id,
+        createdBy: profile.id,
+        name,
+        messageBody,
+        templateId: selectedTemplateId || null,
+        restaurantName: branding.restaurantName,
+        recipients: eligibleSelected,
+      });
+
+      const enrichedRecipients = created.recipients.map((r) => ({
+        ...r,
+        customer_name: customerNameById.get(r.customer_id) || 'Valued Guest',
+      }));
+
+      setActiveQueue({ campaign: created.campaign, recipients: enrichedRecipients });
+      setQueuePaused(false);
+      setQueueIndex(0);
+
+      // Immediately attempt to open the first valid customer conversation in WhatsApp Web
+      const firstValidIdx = enrichedRecipients.findIndex((r) => r.status === 'queued');
+      if (firstValidIdx >= 0) {
+        setQueueIndex(firstValidIdx);
+        await openRecipientInWhatsAppWeb(created.campaign.id, enrichedRecipients[firstValidIdx]);
+      }
+
+      showToast(
+        `Campaign queue ready for ${enrichedRecipients.length} opted-in customer(s). Review and press Send manually in WhatsApp.`,
+        'info'
       );
-      showToast(editingTpl ? 'Template updated.' : 'Template created.');
-      setTplModalOpen(false);
       await loadAll();
     } catch (err) {
-      showToast(getReadableError(err, 'Unable to save template.'), 'error');
+      showToast(err instanceof Error ? err.message : 'Unable to start campaign.', 'error');
     } finally {
-      setSavingTpl(false);
+      setStartingCampaign(false);
     }
   };
 
-  const handleConfirmDeleteTemplate = async () => {
-    if (!deletingTpl) return;
+  const handleMarkStatus = async (
+    rec: MarketingCampaignRecipient,
+    nextStatus: 'manually_confirmed' | 'skipped'
+  ) => {
+    if (!activeQueue) return;
+
+    setActiveQueue((prev) =>
+      prev
+        ? {
+            ...prev,
+            recipients: prev.recipients.map((r) =>
+              r.id === rec.id
+                ? {
+                    ...r,
+                    status: nextStatus,
+                    confirmed_at:
+                      nextStatus === 'manually_confirmed' ? new Date().toISOString() : r.confirmed_at,
+                    skipped_at: nextStatus === 'skipped' ? new Date().toISOString() : r.skipped_at,
+                  }
+                : r
+            ),
+          }
+        : null
+    );
+
     try {
-      await deleteWhatsAppTemplate(deletingTpl.id);
-      showToast('Template deleted.');
-      setDeletingTpl(null);
-      await loadAll();
-    } catch (err) {
-      showToast(getReadableError(err, 'Failed to delete template.'), 'error');
+      const res = await updateCampaignRecipientManualStatus(
+        activeQueue.campaign.id,
+        rec.id,
+        nextStatus
+      );
+      if (!res.persistedToDb) {
+        setStatusSyncNote(
+          'Optional migration 20261226_free_whatsapp_manual_statuses.sql is not applied yet; Manually Confirmed and Skipped statuses are saved in this browser.'
+        );
+      }
+    } catch {
+      // Keep UI responsive
+    }
+
+    showToast(
+      nextStatus === 'manually_confirmed'
+        ? 'Marked as Manually Confirmed.'
+        : 'Customer skipped.',
+      'success'
+    );
+
+    // Move to the next pending/opened customer if not paused
+    if (!queuePaused) {
+      const nextIdx = activeQueue.recipients.findIndex(
+        (r, idx) => idx > queueIndex && (r.status === 'queued' || r.status === 'opened_in_whatsapp')
+      );
+      if (nextIdx >= 0) {
+        setQueueIndex(nextIdx);
+      }
     }
   };
 
-  const previewCustomer =
-    eligibleMessageCustomers.find((c) => selectedIds.has(c.id)) || customers[0] || null;
-  const previewText = renderWhatsAppMessage(messageBody, {
-    customerName: previewCustomer?.full_name || 'Hamza',
-    restaurantName: branding.restaurantName,
-    lastOrder: previewCustomer?.last_order_summary || 'Chicken Karahi',
-    orderNumber: previewCustomer?.last_order_number || 'DF-1001',
-  });
+  const handleTogglePause = async () => {
+    if (!activeQueue) return;
+    const nextPaused = !queuePaused;
+    setQueuePaused(nextPaused);
+    try {
+      await setCampaignPaused(activeQueue.campaign.id, nextPaused);
+    } catch {
+      // Fallback already persisted in localStorage
+    }
+    showToast(nextPaused ? 'Campaign paused.' : 'Campaign resumed.', 'info');
+  };
+
+  const inspectCampaign = async (camp: MarketingCampaign) => {
+    try {
+      const rawRecipients = await fetchCampaignRecipients(camp.id);
+      const localState = loadLocalQueueState(camp.id);
+      const merged = rawRecipients.map((r) => ({
+        ...r,
+        customer_name: customerNameById.get(r.customer_id) || 'Valued Guest',
+        status:
+          localState?.statuses[r.id] && r.status === 'queued'
+            ? localState.statuses[r.id]
+            : localState?.statuses[r.id] === 'manually_confirmed' ||
+                localState?.statuses[r.id] === 'skipped'
+              ? localState.statuses[r.id]
+              : r.status,
+      }));
+      setActiveQueue({ campaign: camp, recipients: merged });
+      setQueuePaused(Boolean(localState?.paused ?? camp.is_paused));
+      setQueueIndex(
+        Math.min(Math.max(0, localState?.currentIndex ?? 0), Math.max(0, merged.length - 1))
+      );
+      setPopupBlocked(false);
+      setTab('campaign');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Unable to load campaign details.', 'error');
+    }
+  };
+
+  const previewPool = eligibleSelected.length > 0 ? eligibleSelected : customers;
+  const safePreviewIdx = previewPool.length > 0 ? previewIdx % previewPool.length : 0;
+  const sampleRecipient = previewPool[safePreviewIdx];
+  const messagePreview = sampleRecipient
+    ? renderWhatsAppMessage(messageBody, {
+        customerName: sampleRecipient.full_name,
+        restaurantName: branding.restaurantName,
+        lastOrder: sampleRecipient.last_order_summary,
+        orderNumber: sampleRecipient.last_order_number,
+      })
+    : messageBody;
+
+  const currentRecipient = activeQueue?.recipients[queueIndex] || null;
+  const currentWaUrl = currentRecipient
+    ? buildWhatsAppClickToChatUrl(currentRecipient.phone_normalized, currentRecipient.rendered_message)
+    : null;
+
+  const queueCounts = useMemo(() => {
+    const counts = { queued: 0, opened: 0, confirmed: 0, skipped: 0, failed: 0 };
+    if (!activeQueue) return counts;
+    for (const r of activeQueue.recipients) {
+      if (r.status === 'queued') counts.queued += 1;
+      else if (r.status === 'opened_in_whatsapp') counts.opened += 1;
+      else if (r.status === 'manually_confirmed') counts.confirmed += 1;
+      else if (r.status === 'skipped' || r.status === 'skipped_opt_out') counts.skipped += 1;
+      else if (r.status === 'failed') counts.failed += 1;
+    }
+    return counts;
+  }, [activeQueue]);
+
+  const totalCustomers = customers.length;
+  const returningCount = customers.filter((c) => c.total_orders >= 2).length;
+  const optedInCount = customers.filter((c) => c.marketing_opt_in && !c.marketing_opt_out_at).length;
 
   return (
     <StaffLayout
       title="Customers & Marketing"
-      subtitle="Real customer records, consent management, and personal WhatsApp click-to-chat outreach"
+      subtitle="Free WhatsApp Web click-to-chat campaigns for opted-in guests"
       actions={
         <button
           type="button"
           onClick={() => void loadAll()}
-          className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[#2D2A2E] bg-[#1C1B1D] px-3.5 text-xs font-medium text-[#F5F0E8] hover:bg-[#242225] whitespace-nowrap"
+          className="inline-flex items-center gap-1.5 rounded-xl border border-[#E5EDE3] bg-[#FFFFFF] px-3.5 py-2 text-xs font-medium text-[#252A25] hover:bg-[#F3F8F1]"
         >
-          <RefreshCw className="h-3.5 w-3.5" />
+          <RefreshCw className="h-3.5 w-3.5 text-[#548B55]" />
           Refresh
         </button>
       }
     >
+      {!supported && (
+        <div className="mb-5 flex items-start gap-3 rounded-2xl border border-[#F3DFB1] bg-[#FEF7E6] p-4 text-sm text-[#8A5A10]">
+          <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" />
+          <div>
+            <p className="font-medium">CRM migration required</p>
+            <p className="mt-0.5 text-xs">
+              Run{' '}
+              <code className="font-mono">supabase/migrations/20261224_customer_crm_whatsapp.sql</code>{' '}
+              and{' '}
+              <code className="font-mono">20261226_free_whatsapp_manual_statuses.sql</code> in
+              Supabase SQL Editor.
+            </p>
+          </div>
+        </div>
+      )}
+
       {error && (
-        <div className="mb-5 rounded-xl border border-rose-500/35 bg-rose-500/10 px-4 py-3 text-sm text-rose-200">
+        <div className="mb-5 rounded-2xl border border-[#F3CACA] bg-[#FDF1F1] p-4 text-sm text-[#9F2B2B]">
           {error}
         </div>
       )}
 
-      {!supported ? (
-        <div className="rounded-2xl border border-accent-soft bg-[#1C1B1D] p-6 sm:p-8">
-          <div className="flex items-start gap-3">
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-copper-soft text-copper">
-              <Database className="h-5 w-5" />
+      {/* KPI Row */}
+      <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <div className="rounded-2xl border border-[#E5EDE3] bg-[#FFFFFF] p-5">
+          <p className="text-xs font-medium text-[#747B74]">Total Customers</p>
+          <p className="mt-2 font-heading text-2xl font-semibold tabular-nums text-[#252A25]">
+            {totalCustomers}
+          </p>
+        </div>
+        <div className="rounded-2xl border border-[#E5EDE3] bg-[#FFFFFF] p-5">
+          <p className="text-xs font-medium text-[#747B74]">Returning Customers</p>
+          <p className="mt-2 font-heading text-2xl font-semibold tabular-nums text-[#244B32]">
+            {returningCount}
+          </p>
+        </div>
+        <div className="rounded-2xl border border-[#E5EDE3] bg-[#FFFFFF] p-5">
+          <p className="text-xs font-medium text-[#747B74]">Opted-In for WhatsApp</p>
+          <p className="mt-2 font-heading text-2xl font-semibold tabular-nums text-[#548B55]">
+            {optedInCount}
+          </p>
+        </div>
+      </div>
+
+      {/* Tabs */}
+      <div className="mb-6 flex flex-wrap items-center gap-2 border-b border-[#E5EDE3] pb-3">
+        <button
+          type="button"
+          onClick={() => setTab('customers')}
+          className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-medium ${
+            tab === 'customers'
+              ? 'bg-[#244B32] text-white'
+              : 'border border-[#E5EDE3] bg-[#FFFFFF] text-[#5C635C] hover:bg-[#F3F8F1]'
+          }`}
+        >
+          <Users className="h-3.5 w-3.5" />
+          Customer List ({customers.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setTab('campaign')}
+          className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-medium ${
+            tab === 'campaign'
+              ? 'bg-[#244B32] text-white'
+              : 'border border-[#E5EDE3] bg-[#FFFFFF] text-[#5C635C] hover:bg-[#F3F8F1]'
+          }`}
+        >
+          <MessageSquareText className="h-3.5 w-3.5" />
+          WhatsApp Campaign ({eligibleSelected.length} selected)
+        </button>
+        <button
+          type="button"
+          onClick={() => setTab('history')}
+          className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-medium ${
+            tab === 'history'
+              ? 'bg-[#244B32] text-white'
+              : 'border border-[#E5EDE3] bg-[#FFFFFF] text-[#5C635C] hover:bg-[#F3F8F1]'
+          }`}
+        >
+          <History className="h-3.5 w-3.5" />
+          Campaign History ({campaigns.length})
+        </button>
+      </div>
+
+      {loading ? (
+        <CardListSkeleton rows={5} />
+      ) : tab === 'customers' ? (
+        <div className="space-y-4">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="relative w-full max-w-sm">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#747B74]" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search name or +92 phone..."
+                className="w-full rounded-xl border border-[#E5EDE3] bg-[#FFFFFF] py-2 pl-9 pr-3 text-sm text-[#252A25] focus:border-[#548B55] focus:outline-none"
+              />
             </div>
-            <div>
-              <h2 className="font-display text-xl font-semibold text-[#F5F0E8]">
-                Run the Customer CRM migration to activate
-              </h2>
-              <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-[#AAA4A0]">
-                No fake customers are displayed. Execute{' '}
-                <code className="rounded bg-[#111112] px-1.5 py-0.5 font-mono text-xs text-copper">
-                  supabase/migrations/20261224_customer_crm_whatsapp.sql
-                </code>{' '}
-                in your Supabase SQL Editor to create the admin-only{' '}
-                <code className="font-mono text-xs">customers</code>,{' '}
-                <code className="font-mono text-xs">whatsapp_templates</code>, and campaign log tables,
-                automatically sync real orders by normalized phone number, and protect customer PII with RLS.
-              </p>
-              <Link
-                to="/setup"
-                className="mt-4 inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-accent px-4 text-xs font-bold text-copper-ink"
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={selectAllEligible}
+                className="rounded-xl border border-[#D5E6D2] bg-[#F3F8F1] px-3 py-1.5 text-xs font-medium text-[#244B32] hover:bg-[#E9F2E5]"
               >
-                Open Setup Guide to Copy SQL
-              </Link>
+                Select All Opted-In
+              </button>
+              {selectedIds.size > 0 && (
+                <>
+                  <button
+                    type="button"
+                    onClick={clearSelection}
+                    className="rounded-xl border border-[#E5EDE3] bg-[#FFFFFF] px-3 py-1.5 text-xs font-medium text-[#5C635C] hover:bg-[#F3F8F1]"
+                  >
+                    Clear
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTab('campaign')}
+                    className="btn-accent rounded-xl px-3.5 py-1.5 text-xs font-medium"
+                  >
+                    Open Composer ({eligibleSelected.length})
+                  </button>
+                </>
+              )}
             </div>
           </div>
-        </div>
-      ) : (
-        <>
-          {/* 4 Separate Tabs */}
-          <div className="no-scrollbar mb-6 flex items-center gap-2 overflow-x-auto border-b border-[#2D2A2E] pb-3">
+
+          <div className="flex flex-wrap gap-1.5">
             {(
               [
-                { id: 'customers', label: 'Customers', icon: Users },
-                { id: 'messages', label: 'WhatsApp Messages', icon: MessageCircle },
-                { id: 'campaigns', label: 'Campaigns', icon: Send },
-                { id: 'templates', label: 'Message Templates', icon: Pencil },
-              ] as const
-            ).map(({ id, label, icon: Icon }) => (
+                ['all', 'All'],
+                ['opted_in', 'Opted-In Only'],
+                ['new', 'New'],
+                ['returning', 'Returning'],
+                ['recent', 'Last 14d'],
+                ['inactive', 'Inactive 30d+'],
+              ] as Array<[FilterKey, string]>
+            ).map(([k, label]) => (
               <button
-                key={id}
+                key={k}
                 type="button"
-                onClick={() => setActiveTab(id)}
-                className={`inline-flex min-h-[40px] shrink-0 items-center gap-2 rounded-xl border px-4 text-xs font-semibold transition-colors whitespace-nowrap ${
-                  activeTab === id
-                    ? 'border-accent bg-accent text-accent-ink'
-                    : 'border-[#2D2A2E] bg-[#1C1B1D] text-[#AAA4A0] hover:border-[#3F393D] hover:text-[#F5F0E8]'
+                onClick={() => setFilter(k)}
+                className={`rounded-lg px-2.5 py-1 text-xs font-medium ${
+                  filter === k
+                    ? 'bg-[#E6F4E7] text-[#244B32] ring-1 ring-[#B8DCB9]'
+                    : 'border border-[#E5EDE3] bg-[#FFFFFF] text-[#5C635C]'
                 }`}
               >
-                <Icon className="h-3.5 w-3.5" />
                 {label}
               </button>
             ))}
           </div>
 
-          {loading ? (
-            <TableRowsSkeleton rows={6} />
-          ) : activeTab === 'customers' ? (
-            <div className="space-y-5">
-              {/* Customer KPI Ledger */}
-              <div className="grid grid-cols-2 divide-x divide-y divide-[#2D2A2E] overflow-hidden rounded-2xl border border-[#2D2A2E] bg-[#1C1B1D] lg:grid-cols-4 lg:divide-y-0">
-                <div className="p-5">
-                  <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#AAA4A0]">Total Customers</p>
-                  <p className="mt-1.5 font-display text-3xl font-semibold text-[#F5F0E8] tabular-nums">
-                    {kpis.total}
-                  </p>
-                </div>
-                <div className="p-5">
-                  <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#AAA4A0]">New Customers</p>
-                  <p className="mt-1.5 font-display text-3xl font-semibold text-[#E8E0D5] tabular-nums">
-                    {kpis.newCount}
-                  </p>
-                </div>
-                <div className="p-5">
-                  <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#AAA4A0]">Returning Customers</p>
-                  <p className="mt-1.5 font-display text-3xl font-semibold text-copper tabular-nums">
-                    {kpis.returningCount}
-                  </p>
-                </div>
-                <div className="p-5">
-                  <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#AAA4A0]">Total Customer Orders</p>
-                  <p className="mt-1.5 font-display text-3xl font-semibold text-emerald-300 tabular-nums">
-                    {kpis.totalOrders}
-                  </p>
-                </div>
-              </div>
-
-              {/* Search & Segment Filters */}
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div className="relative w-full sm:max-w-sm">
-                  <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#7D7672]" />
-                  <input
-                    type="search"
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Search name or 03XXXXXXXXX..."
-                    className="ring-accent min-h-[42px] w-full rounded-xl border border-[#2D2A2E] bg-[#1C1B1D] pl-10 pr-4 text-sm text-[#F5F0E8] placeholder:text-[#7D7672] focus:outline-none"
-                  />
-                </div>
-                <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto">
-                  {(
-                    [
-                      { value: 'all', label: 'All' },
-                      { value: 'new', label: 'New' },
-                      { value: 'returning', label: 'Returning' },
-                      { value: 'recent', label: 'Ordered Recently' },
-                      { value: 'inactive', label: 'Inactive 30d+' },
-                    ] as const
-                  ).map((f) => (
-                    <button
-                      key={f.value}
-                      type="button"
-                      onClick={() => setCustomerFilter(f.value)}
-                      className={`min-h-[36px] shrink-0 rounded-xl border px-3 text-xs font-semibold transition-colors whitespace-nowrap ${
-                        customerFilter === f.value
-                          ? 'border-accent bg-accent text-accent-ink'
-                          : 'border-[#2D2A2E] bg-[#1C1B1D] text-[#AAA4A0] hover:text-[#F5F0E8]'
+          <div className="overflow-hidden rounded-2xl border border-[#E5EDE3] bg-[#FFFFFF] shadow-xs">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead className="border-b border-[#E5EDE3] bg-[#F3F8F1]/60 text-xs font-medium uppercase tracking-wider text-[#747B74]">
+                  <tr>
+                    <th className="w-10 px-4 py-3">
+                      <span className="sr-only">Select</span>
+                    </th>
+                    <th className="px-4 py-3">Customer</th>
+                    <th className="px-4 py-3">WhatsApp (+92)</th>
+                    <th className="px-4 py-3 text-center">Orders</th>
+                    <th className="px-4 py-3 text-right">Spent</th>
+                    <th className="px-4 py-3">Marketing Consent</th>
+                    <th className="px-4 py-3 text-right">History</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#EEF3EC]">
+                  {filteredCustomers.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="px-4 py-10 text-center text-sm text-[#747B74]">
+                        No customer records match this filter.
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredCustomers.map((c) => {
+                      const eligible = c.marketing_opt_in && !c.marketing_opt_out_at;
+                      return (
+                        <tr key={c.id} className="hover:bg-[#FAFDF9]">
+                          <td className="px-4 py-3">
+                            <input
+                              type="checkbox"
+                              disabled={!eligible}
+                              checked={selectedIds.has(c.id)}
+                              onChange={() => toggleSelect(c.id)}
+                              title={
+                                eligible
+                                  ? 'Include in WhatsApp campaign'
+                                  : 'Excluded: only customers who opted into marketing can be selected'
+                              }
+                              className="h-4 w-4 rounded border-[#C9D6C6] accent-[#548B55] disabled:opacity-35"
+                            />
+                          </td>
+                          <td className="px-4 py-3">
+                            <p className="font-medium text-[#252A25]">
+                              {c.full_name || 'Valued Guest'}
+                            </p>
+                            <p className="text-[11px] text-[#747B74]">
+                              Last: {formatOrderDateTime(c.last_order_at)}
+                            </p>
+                          </td>
+                          <td className="px-4 py-3 text-xs font-medium tabular-nums text-[#244B32]">
+                            {c.phone_e164 || formatPkPhoneE164(c.phone_normalized)}
+                          </td>
+                          <td className="px-4 py-3 text-center tabular-nums text-[#252A25]">
+                            {c.total_orders}
+                          </td>
+                          <td className="px-4 py-3 text-right font-semibold tabular-nums text-[#252A25]">
+                            {formatPKR(c.total_spent)}
+                          </td>
+                          <td className="px-4 py-3">
+                            <button
+                              type="button"
+                              onClick={() => void handleConsentToggle(c, !eligible)}
+                              className={`rounded-md border px-2 py-0.5 text-[11px] font-medium ${
+                                eligible
+                                  ? 'border-[#B8DCB9] bg-[#E6F4E7] text-[#244B32]'
+                                  : 'border-[#E5EDE3] bg-[#F3F5F3] text-[#747B74]'
+                              }`}
+                            >
+                              {eligible
+                                ? 'Opted In'
+                                : c.marketing_opt_out_at
+                                  ? 'Opted Out'
+                                  : 'Not Opted In'}
+                            </button>
+                          </td>
+                          <td className="px-4 py-3 text-right">
+                            <button
+                              type="button"
+                              onClick={() => void openOrderHistory(c)}
+                              className="rounded-lg border border-[#E5EDE3] px-2.5 py-1 text-xs font-medium text-[#5C635C] hover:bg-[#F3F8F1]"
+                            >
+                              Orders
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      ) : tab === 'campaign' ? (
+        <div className="space-y-6">
+          {/* Active Queue Workspace (Full-width when running) */}
+          {activeQueue && (
+            <section className="rounded-2xl border border-[#B8DCB9] bg-[#FFFFFF] p-5 shadow-xs sm:p-6">
+              <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#E5EDE3] pb-4">
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="font-heading text-lg font-semibold text-[#244B32]">
+                      Campaign Queue: {activeQueue.campaign.name}
+                    </h2>
+                    <span
+                      className={`rounded-md border px-2 py-0.5 text-[11px] font-medium ${
+                        queuePaused
+                          ? 'border-[#F3DFB1] bg-[#FEF7E6] text-[#8A5A10]'
+                          : 'border-[#B8DCB9] bg-[#E6F4E7] text-[#244B32]'
                       }`}
                     >
-                      {f.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {filteredCustomers.length === 0 ? (
-                <div className="rounded-2xl border border-[#2D2A2E] bg-[#1C1B1D] px-6 py-12 text-center">
-                  <p className="font-display text-base font-semibold text-[#F5F0E8]">
-                    No customers match this filter
-                  </p>
-                  <p className="mt-1 text-sm text-[#7D7672]">
-                    Customer profiles are created automatically when real orders include a phone number.
-                  </p>
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  {filteredCustomers.map((c) => {
-                    const expanded = expandedCustomerId === c.id;
-                    const history = orderHistoryMap[c.id] || [];
-                    return (
-                      <article
-                        key={c.id}
-                        className="overflow-hidden rounded-2xl border border-[#2D2A2E] bg-[#1C1B1D]"
-                      >
-                        <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
-                          <div className="min-w-0">
-                            <div className="flex flex-wrap items-center gap-2.5">
-                              <h3 className="font-display text-lg font-semibold text-[#F5F0E8]">
-                                {c.full_name || 'Guest Customer'}
-                              </h3>
-                              <span className="font-mono text-xs text-copper tabular-nums">
-                                {c.phone_display}
-                              </span>
-                              <span className="text-xs text-[#7D7672]">
-                                {c.total_orders >= 2 ? 'Returning' : 'New'} · {c.total_orders} order
-                                {c.total_orders === 1 ? '' : 's'}
-                              </span>
-                            </div>
-                            <p className="mt-1 text-xs text-[#AAA4A0]">
-                              Spent <strong className="text-[#F5F0E8] tabular-nums">{formatPKR(c.total_spent)}</strong>
-                              {' · '}Last order{' '}
-                              <span className="tabular-nums">{formatOrderDateTime(c.last_order_at)}</span>
-                              {c.last_order_summary ? ` · ${c.last_order_summary}` : ''}
-                            </p>
-                          </div>
-
-                          <div className="flex flex-wrap items-center gap-2">
-                            <button
-                              type="button"
-                              onClick={() => void handleToggleConsent(c)}
-                              className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition-colors whitespace-nowrap ${
-                                c.marketing_opt_in
-                                  ? 'border-emerald-500/35 bg-emerald-500/12 text-emerald-300'
-                                  : 'border-[#3F393D] bg-[#242225] text-[#AAA4A0] hover:text-[#F5F0E8]'
-                              }`}
-                            >
-                              {c.marketing_opt_in ? (
-                                <>
-                                  <UserCheck className="h-3.5 w-3.5" />
-                                  Opted In
-                                </>
-                              ) : (
-                                'No Marketing Consent'
-                              )}
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setSelectedIds(new Set([c.id]));
-                                setIsTransactionalSend(true);
-                                setActiveTab('messages');
-                              }}
-                              className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-copper-soft bg-copper-soft px-3 text-xs font-semibold text-copper whitespace-nowrap"
-                            >
-                              <MessageCircle className="h-3.5 w-3.5" />
-                              WhatsApp
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={() => void toggleExpandCustomer(c)}
-                              className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-[#2D2A2E] bg-[#242225] px-3 text-xs font-medium text-[#F5F0E8]"
-                            >
-                              History
-                              {expanded ? (
-                                <ChevronUp className="h-3.5 w-3.5" />
-                              ) : (
-                                <ChevronDown className="h-3.5 w-3.5" />
-                              )}
-                            </button>
-                          </div>
-                        </div>
-
-                        {expanded && (
-                          <div className="border-t border-[#2D2A2E] bg-[#161517] px-4 py-3.5 text-xs">
-                            <p className="mb-2 text-[#7D7672]">
-                              First order: <span className="tabular-nums text-[#AAA4A0]">{formatOrderDateTime(c.first_order_at)}</span>
-                            </p>
-                            {loadingHistoryId === c.id ? (
-                              <p className="text-[#7D7672]">Loading order history...</p>
-                            ) : history.length === 0 ? (
-                              <p className="text-[#7D7672]">No matching orders found.</p>
-                            ) : (
-                              <ul className="divide-y divide-[#2D2A2E]">
-                                {history.map((o) => (
-                                  <li key={o.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-                                    <div>
-                                      <span className="font-mono font-bold text-[#F5F0E8]">
-                                        {o.order_number}
-                                      </span>
-                                      <span className="ml-2 text-[#7D7672] tabular-nums">
-                                        {formatOrderDateTime(o.created_at)}
-                                      </span>
-                                      <p className="text-[#AAA4A0]">
-                                        {(o.order_items || [])
-                                          .map((i) => `${i.quantity}x ${i.item_name_snapshot}`)
-                                          .join(', ')}
-                                      </p>
-                                    </div>
-                                    <span className="font-mono font-semibold text-copper tabular-nums">
-                                      {formatPKR(o.total_amount)}
-                                    </span>
-                                  </li>
-                                ))}
-                              </ul>
-                            )}
-                          </div>
-                        )}
-                      </article>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          ) : activeTab === 'messages' ? (
-            <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-              {/* Composer Column */}
-              <div className="space-y-5 lg:col-span-7">
-                <div className="rounded-2xl border border-[#2D2A2E] bg-[#1C1B1D] p-5">
-                  <div className="flex items-start gap-2.5 rounded-xl border border-copper-soft bg-copper-soft p-3 text-xs leading-relaxed text-[#F5F0E8]">
-                    <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-copper" />
-                    <span>
-                      <strong>Click-to-Chat Mode (Personal WhatsApp Number):</strong> Prepares prefilled{' '}
-                      <code className="font-mono">wa.me</code> links so you review and press Send yourself.
-                      We track whether each link was <em>Opened in WhatsApp</em>—never fake delivery or read receipts.
+                      {queuePaused ? 'Paused' : 'Active'}
                     </span>
                   </div>
-
-                  <div className="mt-4 space-y-4">
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                      <div>
-                        <label className="block text-xs font-medium text-[#E8E0D5]">
-                          Campaign / Batch Name
-                        </label>
-                        <input
-                          type="text"
-                          value={campaignName}
-                          onChange={(e) => setCampaignName(e.target.value)}
-                          placeholder="e.g. Weekend BBQ Offer"
-                          className="ring-accent mt-1.5 min-h-[42px] w-full rounded-xl border border-[#2D2A2E] bg-[#111112] px-3.5 text-sm text-[#F5F0E8] placeholder:text-[#7D7672] focus:outline-none"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block text-xs font-medium text-[#E8E0D5]">
-                          Load Template
-                        </label>
-                        <select
-                          value={selectedTemplateId}
-                          onChange={(e) => handleSelectTemplate(e.target.value)}
-                          className="ring-accent mt-1.5 min-h-[42px] w-full rounded-xl border border-[#2D2A2E] bg-[#111112] px-3 text-sm text-[#F5F0E8] focus:outline-none"
-                        >
-                          <option value="">Custom message</option>
-                          {templates.map((tpl) => (
-                            <option key={tpl.id} value={tpl.id}>
-                              {tpl.title} ({tpl.is_transactional ? 'Transactional' : 'Promo'})
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    </div>
-
-                    <label className="flex cursor-pointer items-start gap-2.5 text-xs text-[#AAA4A0]">
-                      <input
-                        type="checkbox"
-                        checked={isTransactionalSend}
-                        onChange={(e) => {
-                          setIsTransactionalSend(e.target.checked);
-                          setSelectedIds(new Set());
-                        }}
-                        className="mt-0.5 h-4 w-4 rounded border-[#3F393D] accent-[var(--accent)]"
-                      />
-                      <span>
-                        Order-related / transactional thank-you only (allows messaging customers without promotional opt-in). Unchecked restricts list strictly to opted-in customers.
-                      </span>
-                    </label>
-
-                    <div>
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <label className="text-xs font-medium text-[#E8E0D5]">Message Text</label>
-                        <div className="flex flex-wrap gap-1.5">
-                          {VARIABLES.map((v) => (
-                            <button
-                              key={v}
-                              type="button"
-                              onClick={() => setMessageBody((prev) => `${prev}${prev ? ' ' : ''}${v}`)}
-                              className="rounded-md border border-[#2D2A2E] bg-[#111112] px-2 py-0.5 font-mono text-[10px] text-copper hover:border-accent-soft"
-                            >
-                              {v}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                      <textarea
-                        rows={4}
-                        value={messageBody}
-                        onChange={(e) => setMessageBody(e.target.value)}
-                        className="ring-accent mt-1.5 w-full rounded-xl border border-[#2D2A2E] bg-[#111112] px-3.5 py-2.5 text-sm text-[#F5F0E8] focus:outline-none"
-                      />
-                    </div>
-
-                    <div className="rounded-xl border border-[#2D2A2E] bg-[#111112] p-3.5">
-                      <p className="text-[11px] font-semibold uppercase tracking-wide text-[#7D7672]">
-                        Message Preview
-                      </p>
-                      <p className="mt-1.5 whitespace-pre-wrap text-sm leading-relaxed text-[#E8E0D5]">
-                        {previewText}
-                      </p>
-                    </div>
-                  </div>
+                  <p className="mt-1 text-xs text-[#747B74]">
+                    Uses official <code>wa.me</code> links in your connected WhatsApp Web browser
+                    session. Messages are <strong>never sent automatically</strong> — review each
+                    message, press Send in WhatsApp, then click <strong>Mark as Sent</strong>.
+                  </p>
                 </div>
-
-                {/* Active Click-to-Chat Queue */}
-                {activeQueue && (
-                  <div className="rounded-2xl border border-accent-soft bg-[#1C1B1D] p-5">
-                    <div className="flex items-center justify-between gap-2">
-                      <div>
-                        <h3 className="font-display text-lg font-semibold text-[#F5F0E8]">
-                          Send Queue: {activeQueue.campaign.name}
-                        </h3>
-                        <p className="text-xs text-[#AAA4A0] tabular-nums">
-                          {activeQueue.campaign.opened_count} / {activeQueue.recipients.length} opened in WhatsApp
-                        </p>
-                      </div>
-                    </div>
-
-                    <ul className="mt-4 divide-y divide-[#2D2A2E]">
-                      {activeQueue.recipients.map((rec) => {
-                        const cust = customerMap.get(rec.customer_id);
-                        const opened = rec.status === 'opened_in_whatsapp';
-                        return (
-                          <li
-                            key={rec.id}
-                            className="flex flex-wrap items-center justify-between gap-3 py-3"
-                          >
-                            <div className="min-w-0">
-                              <p className="text-sm font-semibold text-[#F5F0E8]">
-                                {cust?.full_name || 'Guest Customer'} ·{' '}
-                                <span className="font-mono text-xs text-[#AAA4A0]">
-                                  {rec.phone_normalized}
-                                </span>
-                              </p>
-                              <p
-                                className={`text-xs ${
-                                  opened
-                                    ? 'text-emerald-300'
-                                    : rec.status === 'failed'
-                                      ? 'text-rose-300'
-                                      : 'text-[#7D7672]'
-                                }`}
-                              >
-                                {opened
-                                  ? 'Opened in WhatsApp (press Send in WhatsApp)'
-                                  : rec.status === 'failed'
-                                    ? rec.error_message || 'Invalid number'
-                                    : 'Ready to open'}
-                              </p>
-                            </div>
-                            <button
-                              type="button"
-                              disabled={rec.status === 'failed'}
-                              onClick={() => void handleOpenWhatsAppLink(activeQueue.campaign.id, rec)}
-                              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-accent px-3.5 text-xs font-bold text-copper-ink disabled:opacity-40 whitespace-nowrap"
-                            >
-                              <ExternalLink className="h-3.5 w-3.5" />
-                              {opened ? 'Open Again' : 'Open WhatsApp'}
-                            </button>
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  </div>
-                )}
-              </div>
-
-              {/* Recipient Selection Column */}
-              <div className="lg:col-span-5">
-                <div className="rounded-2xl border border-[#2D2A2E] bg-[#1C1B1D] p-5">
-                  <div className="flex items-center justify-between gap-2">
-                    <div>
-                      <h3 className="font-display text-sm font-bold text-[#F5F0E8]">
-                        Eligible Recipients ({eligibleMessageCustomers.length})
-                      </h3>
-                      <p className="text-[11px] text-[#7D7672]">
-                        {isTransactionalSend
-                          ? 'Transactional: all valid phone numbers'
-                          : `Promotional: opted-in only (${kpis.optedIn} total)`}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={handleSelectAllEligible}
-                      className="text-xs font-semibold text-copper hover:underline whitespace-nowrap"
-                    >
-                      {selectedIds.size === eligibleMessageCustomers.length &&
-                      eligibleMessageCustomers.length > 0
-                        ? 'Clear All'
-                        : 'Select All'}
-                    </button>
-                  </div>
-
-                  {eligibleMessageCustomers.length === 0 ? (
-                    <div className="mt-4 rounded-xl border border-dashed border-[#2D2A2E] p-6 text-center text-xs text-[#7D7672]">
-                      {isTransactionalSend
-                        ? 'No customers with valid Pakistani phone numbers yet.'
-                        : 'No customers have opted in to promotional WhatsApp messages yet. Customers can opt in on the checkout page.'}
-                    </div>
-                  ) : (
-                    <ul className="kds-scroll mt-3 max-h-[420px] space-y-1.5 overflow-y-auto pr-1">
-                      {eligibleMessageCustomers.map((c) => {
-                        const checked = selectedIds.has(c.id);
-                        return (
-                          <li key={c.id}>
-                            <button
-                              type="button"
-                              onClick={() => toggleSelectCustomer(c.id)}
-                              className={`flex w-full items-center gap-3 rounded-xl border px-3 py-2.5 text-left text-xs transition-colors ${
-                                checked
-                                  ? 'border-accent bg-accent-soft text-[#F5F0E8]'
-                                  : 'border-[#2D2A2E] bg-[#111112] text-[#AAA4A0] hover:border-[#3F393D]'
-                              }`}
-                            >
-                              {checked ? (
-                                <CheckSquare className="h-4 w-4 shrink-0 text-copper" />
-                              ) : (
-                                <Square className="h-4 w-4 shrink-0 text-[#665F5B]" />
-                              )}
-                              <div className="min-w-0 flex-1">
-                                <p className="truncate font-semibold text-[#F5F0E8]">
-                                  {c.full_name || 'Guest Customer'}
-                                </p>
-                                <p className="font-mono text-[11px] text-[#7D7672]">
-                                  {c.phone_display} · {c.total_orders} orders
-                                </p>
-                              </div>
-                            </button>
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  )}
-
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    disabled={creatingCampaign || selectedIds.size === 0}
-                    onClick={() => void handlePrepareQueue()}
-                    className="mt-4 flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-accent px-5 text-sm font-semibold text-accent-ink transition-colors disabled:opacity-40"
+                    onClick={() => void handleTogglePause()}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-[#D5E6D2] bg-[#F3F8F1] px-3 py-1.5 text-xs font-medium text-[#244B32] hover:bg-[#E9F2E5]"
                   >
-                    <MessageCircle className="h-4 w-4" />
-                    {creatingCampaign
-                      ? 'Preparing Links...'
-                      : `Prepare WhatsApp Queue (${selectedIds.size})`}
+                    {queuePaused ? (
+                      <>
+                        <Play className="h-3.5 w-3.5" />
+                        Resume
+                      </>
+                    ) : (
+                      <>
+                        <Pause className="h-3.5 w-3.5" />
+                        Pause
+                      </>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveQueue(null)}
+                    className="rounded-xl border border-[#E5EDE3] p-1.5 text-[#747B74] hover:bg-[#F3F8F1]"
+                    aria-label="Close active queue"
+                  >
+                    <X className="h-4 w-4" />
                   </button>
                 </div>
               </div>
-            </div>
-          ) : activeTab === 'campaigns' ? (
-            <div className="space-y-3">
-              {campaigns.length === 0 ? (
-                <div className="rounded-2xl border border-[#2D2A2E] bg-[#1C1B1D] px-6 py-12 text-center">
-                  <p className="font-display text-base font-semibold text-[#F5F0E8]">
-                    No campaigns yet
-                  </p>
-                  <p className="mt-1 text-sm text-[#7D7672]">
-                    Prepare your first message batch in the WhatsApp Messages tab.
+
+              {statusSyncNote && (
+                <div className="mt-4 flex items-start gap-2 rounded-xl border border-[#F3DFB1] bg-[#FEF7E6] p-3 text-xs text-[#8A5A10]">
+                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                  <span>{statusSyncNote}</span>
+                </div>
+              )}
+
+              {popupBlocked && (
+                <div className="mt-4 flex items-start gap-2 rounded-xl border border-[#F3DFB1] bg-[#FEF7E6] p-3 text-xs text-[#8A5A10]">
+                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                  <span>
+                    Your browser blocked automatic tab opening. Click{' '}
+                    <strong>Open in WhatsApp Web</strong> below to launch one customer conversation
+                    at a time.
+                  </span>
+                </div>
+              )}
+
+              {/* Honest Progress Counts */}
+              <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+                <div className="rounded-xl border border-[#E5EDE3] bg-[#FAFDF9] px-3.5 py-2.5">
+                  <p className="text-[11px] text-[#747B74]">Pending</p>
+                  <p className="font-heading text-lg font-semibold tabular-nums text-[#252A25]">
+                    {queueCounts.queued}
                   </p>
                 </div>
-              ) : (
-                campaigns.map((camp) => {
-                  const expanded = expandedCampaignId === camp.id;
-                  const recs = campaignRecipientsMap[camp.id] || [];
-                  return (
-                    <article
-                      key={camp.id}
-                      className="overflow-hidden rounded-2xl border border-[#2D2A2E] bg-[#1C1B1D]"
-                    >
-                      <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
-                        <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-2.5">
-                            <h3 className="font-display text-lg font-semibold text-[#F5F0E8]">
-                              {camp.name}
-                            </h3>
-                            <span className="text-xs font-semibold text-copper">
-                              {camp.channel === 'cloud_api' ? 'Cloud API' : 'Click-to-Chat'}
-                            </span>
-                          </div>
-                          <p className="mt-1 line-clamp-1 text-xs text-[#AAA4A0]">
-                            {camp.message_body}
-                          </p>
-                          <p className="mt-1 text-xs text-[#7D7672] tabular-nums">
-                            {formatOrderDateTime(camp.created_at)} · Selected: {camp.total_recipients}{' '}
-                            · Opened in WhatsApp: {camp.opened_count} · API Delivered:{' '}
-                            {camp.channel === 'cloud_api' ? camp.delivered_count : 'N/A'} · Failed:{' '}
-                            {camp.failed_count}
-                          </p>
-                        </div>
-
-                        <button
-                          type="button"
-                          onClick={() => void toggleExpandCampaign(camp.id)}
-                          className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-xl border border-[#2D2A2E] bg-[#242225] px-3 text-xs font-medium text-[#F5F0E8]"
-                        >
-                          Recipients
-                          {expanded ? (
-                            <ChevronUp className="h-3.5 w-3.5" />
-                          ) : (
-                            <ChevronDown className="h-3.5 w-3.5" />
-                          )}
-                        </button>
-                      </div>
-
-                      {expanded && (
-                        <div className="border-t border-[#2D2A2E] bg-[#161517] px-4 py-3 text-xs">
-                          {recs.length === 0 ? (
-                            <p className="text-[#7D7672]">Loading recipients...</p>
-                          ) : (
-                            <ul className="divide-y divide-[#2D2A2E]">
-                              {recs.map((rec) => (
-                                <li
-                                  key={rec.id}
-                                  className="flex flex-wrap items-center justify-between gap-2 py-2"
-                                >
-                                  <div>
-                                    <span className="font-mono text-[#F5F0E8]">
-                                      {rec.phone_normalized}
-                                    </span>
-                                    <span className="ml-2 text-[#AAA4A0]">
-                                      {rec.status.replace(/_/g, ' ')}
-                                    </span>
-                                  </div>
-                                  {rec.status !== 'failed' && (
-                                    <button
-                                      type="button"
-                                      onClick={() => void handleOpenWhatsAppLink(camp.id, rec)}
-                                      className="inline-flex items-center gap-1 font-semibold text-copper hover:underline"
-                                    >
-                                      <ExternalLink className="h-3 w-3" />
-                                      Open WhatsApp
-                                    </button>
-                                  )}
-                                </li>
-                              ))}
-                            </ul>
-                          )}
-                        </div>
-                      )}
-                    </article>
-                  );
-                })
-              )}
-            </div>
-          ) : (
-            <div className="space-y-4">
-              <div className="flex justify-end">
-                <button
-                  type="button"
-                  onClick={() => openTemplateModal()}
-                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-accent px-4 text-xs font-bold text-copper-ink"
-                >
-                  <Plus className="h-4 w-4" />
-                  New Template
-                </button>
+                <div className="rounded-xl border border-[#F3DFB1] bg-[#FEF7E6]/60 px-3.5 py-2.5">
+                  <p className="text-[11px] text-[#8A5A10]">Opened</p>
+                  <p className="font-heading text-lg font-semibold tabular-nums text-[#8A5A10]">
+                    {queueCounts.opened}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-[#B8DCB9] bg-[#E6F4E7]/60 px-3.5 py-2.5">
+                  <p className="text-[11px] text-[#244B32]">Manually Confirmed</p>
+                  <p className="font-heading text-lg font-semibold tabular-nums text-[#244B32]">
+                    {queueCounts.confirmed}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-[#E0E6DF] bg-[#F3F5F3] px-3.5 py-2.5">
+                  <p className="text-[11px] text-[#5C635C]">Skipped</p>
+                  <p className="font-heading text-lg font-semibold tabular-nums text-[#5C635C]">
+                    {queueCounts.skipped + queueCounts.failed}
+                  </p>
+                </div>
               </div>
 
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                {templates.map((tpl) => (
-                  <article
-                    key={tpl.id}
-                    className="flex flex-col rounded-2xl border border-[#2D2A2E] bg-[#1C1B1D] p-5"
-                  >
-                    <div className="flex items-start justify-between gap-3">
+              {/* Current Recipient Focus Card */}
+              {currentRecipient && (
+                <div className="mt-5 grid grid-cols-1 gap-5 rounded-2xl border border-[#D5E6D2] bg-[#F3F8F1]/60 p-4 sm:p-5 lg:grid-cols-12">
+                  <div className="space-y-3 lg:col-span-7">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
-                        <h3 className="font-display text-lg font-semibold text-[#F5F0E8]">
-                          {tpl.title}
-                        </h3>
-                        <p className="mt-0.5 text-xs text-[#7D7672]">
-                          {TEMPLATE_CATEGORIES.find((c) => c.value === tpl.category)?.label || tpl.category}
-                          {' · '}
-                          <span className={tpl.is_transactional ? 'text-copper' : 'text-copper'}>
-                            {tpl.is_transactional ? 'Transactional' : 'Promotional (Opt-In Only)'}
-                          </span>
+                        <p className="text-[11px] font-medium uppercase tracking-wider text-[#747B74]">
+                          Customer {queueIndex + 1} of {activeQueue.recipients.length}
+                        </p>
+                        <p className="font-heading text-lg font-semibold text-[#252A25]">
+                          {currentRecipient.customer_name ||
+                            customerNameById.get(currentRecipient.customer_id) ||
+                            'Valued Guest'}
+                        </p>
+                        <p className="text-xs font-medium tabular-nums text-[#244B32]">
+                          {formatPkPhoneE164(currentRecipient.phone_normalized)}
                         </p>
                       </div>
-                      <div className="flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => openTemplateModal(tpl)}
-                          aria-label={`Edit ${tpl.title}`}
-                          className="flex h-8 w-8 items-center justify-center rounded-lg text-[#AAA4A0] hover:bg-[#242225] hover:text-[#F5F0E8]"
-                        >
-                          <Pencil className="h-4 w-4" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setDeletingTpl(tpl)}
-                          aria-label={`Delete ${tpl.title}`}
-                          className="flex h-8 w-8 items-center justify-center rounded-lg text-[#AAA4A0] hover:bg-rose-500/15 hover:text-rose-300"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
-                      </div>
+                      <span
+                        className={`rounded-md border px-2.5 py-1 text-xs font-medium ${
+                          getBadge(currentRecipient.status).className
+                        }`}
+                      >
+                        {getBadge(currentRecipient.status).label}
+                      </span>
                     </div>
 
-                    <p className="mt-3 flex-1 whitespace-pre-wrap text-sm leading-relaxed text-[#AAA4A0]">
-                      {tpl.body}
-                    </p>
+                    <div className="rounded-xl border border-[#E5EDE3] bg-[#FFFFFF] p-3.5 text-sm whitespace-pre-wrap leading-relaxed text-[#252A25]">
+                      {currentRecipient.rendered_message}
+                    </div>
+                  </div>
 
+                  <div className="flex flex-col justify-between gap-3 lg:col-span-5">
+                    <div className="space-y-2.5">
+                      {currentWaUrl && currentRecipient.status !== 'failed' ? (
+                        <a
+                          href={currentWaUrl}
+                          target="karachi_foods_wa_chat"
+                          rel="noopener noreferrer"
+                          onClick={(e) => {
+                            if (queuePaused) {
+                              e.preventDefault();
+                              showToast('Resume the campaign first to open WhatsApp chats.', 'info');
+                              return;
+                            }
+                            e.preventDefault();
+                            void openRecipientInWhatsAppWeb(
+                              activeQueue.campaign.id,
+                              currentRecipient
+                            );
+                          }}
+                          className="btn-accent flex w-full items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-medium shadow-xs"
+                        >
+                          <ExternalLink className="h-4 w-4" />
+                          Open in WhatsApp Web
+                        </a>
+                      ) : (
+                        <div className="rounded-xl border border-[#F3CACA] bg-[#FDF1F1] p-3 text-xs text-[#9F2B2B]">
+                          {currentRecipient.error_message ||
+                            'This phone number is not valid for WhatsApp.'}
+                        </div>
+                      )}
+
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          disabled={
+                            queuePaused ||
+                            currentRecipient.status === 'failed' ||
+                            currentRecipient.status === 'manually_confirmed'
+                          }
+                          onClick={() => void handleMarkStatus(currentRecipient, 'manually_confirmed')}
+                          className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#244B32] bg-[#244B32] px-3 py-2 text-xs font-medium text-white hover:bg-[#1E3F2A] disabled:opacity-45"
+                        >
+                          <Check className="h-3.5 w-3.5" />
+                          Mark as Sent
+                        </button>
+                        <button
+                          type="button"
+                          disabled={queuePaused || currentRecipient.status === 'skipped'}
+                          onClick={() => void handleMarkStatus(currentRecipient, 'skipped')}
+                          className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#D5E6D2] bg-[#FFFFFF] px-3 py-2 text-xs font-medium text-[#5C635C] hover:bg-[#F3F8F1] disabled:opacity-45"
+                        >
+                          <SkipForward className="h-3.5 w-3.5" />
+                          Skip
+                        </button>
+                      </div>
+                      <p className="text-[11px] leading-relaxed text-[#747B74]">
+                        Click <strong>Mark as Sent</strong> only after you personally press Send in
+                        WhatsApp Web.
+                      </p>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 border-t border-[#DCE8D9] pt-3">
+                      <button
+                        type="button"
+                        disabled={queueIndex <= 0}
+                        onClick={() => setQueueIndex((i) => Math.max(0, i - 1))}
+                        className="inline-flex items-center gap-1 rounded-xl border border-[#E5EDE3] bg-[#FFFFFF] px-3 py-1.5 text-xs font-medium text-[#252A25] hover:bg-[#F3F8F1] disabled:opacity-40"
+                      >
+                        <ChevronLeft className="h-3.5 w-3.5" />
+                        Previous Customer
+                      </button>
+                      <button
+                        type="button"
+                        disabled={queueIndex >= activeQueue.recipients.length - 1}
+                        onClick={() =>
+                          setQueueIndex((i) =>
+                            Math.min(activeQueue.recipients.length - 1, i + 1)
+                          )
+                        }
+                        className="inline-flex items-center gap-1 rounded-xl border border-[#E5EDE3] bg-[#FFFFFF] px-3 py-1.5 text-xs font-medium text-[#252A25] hover:bg-[#F3F8F1] disabled:opacity-40"
+                      >
+                        Next Customer
+                        <ChevronRight className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Compact Queue List */}
+              <div className="mt-4 max-h-60 space-y-1.5 overflow-y-auto pr-1">
+                {activeQueue.recipients.map((rec, idx) => {
+                  const badge = getBadge(rec.status);
+                  const active = idx === queueIndex;
+                  return (
                     <button
+                      key={rec.id}
                       type="button"
-                      onClick={() => {
-                        handleSelectTemplate(tpl.id);
-                        setActiveTab('messages');
-                      }}
-                      className="mt-4 inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border border-copper-soft bg-copper-soft px-4 text-xs font-bold text-copper"
+                      onClick={() => setQueueIndex(idx)}
+                      className={`flex w-full items-center justify-between gap-3 rounded-xl border px-3.5 py-2 text-left text-xs transition ${
+                        active
+                          ? 'border-[#548B55] bg-[#F3F8F1]'
+                          : 'border-[#E5EDE3] bg-[#FAFDF9] hover:bg-[#F3F8F1]/60'
+                      }`}
                     >
-                      <MessageCircle className="h-3.5 w-3.5" />
-                      Use in Composer
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <span className="w-5 shrink-0 text-[11px] tabular-nums text-[#747B74]">
+                          {idx + 1}.
+                        </span>
+                        <span className="truncate font-medium text-[#252A25]">
+                          {rec.customer_name ||
+                            customerNameById.get(rec.customer_id) ||
+                            'Valued Guest'}
+                        </span>
+                        <span className="hidden shrink-0 tabular-nums text-[#747B74] sm:inline">
+                          {formatPkPhoneE164(rec.phone_normalized)}
+                        </span>
+                      </div>
+                      <span
+                        className={`inline-flex shrink-0 items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium ${badge.className}`}
+                      >
+                        {rec.status === 'manually_confirmed' && (
+                          <CheckCircle2 className="h-3 w-3" />
+                        )}
+                        {badge.label}
+                      </span>
                     </button>
-                  </article>
-                ))}
+                  );
+                })}
               </div>
-            </div>
+            </section>
           )}
-        </>
-      )}
 
-      {/* Template Modal */}
-      {tplModalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
-          role="dialog"
-          aria-modal="true"
-        >
-          <div className="w-full max-w-lg rounded-2xl border border-[#2D2A2E] bg-[#1C1B1D] shadow-2xl">
-            <div className="flex items-center justify-between border-b border-[#2D2A2E] px-6 py-4">
-              <h2 className="font-display text-xl font-semibold text-[#F5F0E8]">
-                {editingTpl ? 'Edit Template' : 'New WhatsApp Template'}
-              </h2>
-              <button
-                type="button"
-                onClick={() => setTplModalOpen(false)}
-                className="rounded-lg p-1.5 text-[#AAA4A0] hover:bg-[#242225]"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-            <form onSubmit={handleSaveTemplate} className="space-y-4 px-6 py-5">
-              <div>
-                <label className="block text-sm font-medium text-[#E8E0D5]">Template Title *</label>
-                <input
-                  type="text"
-                  required
-                  value={tplTitle}
-                  onChange={(e) => setTplTitle(e.target.value)}
-                  className="ring-accent mt-1 min-h-[42px] w-full rounded-xl border border-[#2D2A2E] bg-[#111112] px-3.5 text-sm text-[#F5F0E8] focus:outline-none"
-                />
+          {/* Composer Grid */}
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+            <div className="rounded-2xl border border-[#E5EDE3] bg-[#FFFFFF] p-6 shadow-xs lg:col-span-7">
+              <div className="mb-4 flex items-start justify-between gap-3">
+                <div>
+                  <h2 className="font-heading text-lg font-semibold text-[#252A25]">
+                    Compose Free WhatsApp Campaign
+                  </h2>
+                  <p className="mt-0.5 text-xs text-[#747B74]">
+                    <strong>{eligibleSelected.length}</strong> opted-in customer
+                    {eligibleSelected.length === 1 ? '' : 's'} selected · Non-opted-in customers are
+                    automatically excluded.
+                  </p>
+                </div>
+                <span className="rounded-lg border border-[#B8DCB9] bg-[#E6F4E7] px-2.5 py-1 text-[11px] font-medium text-[#244B32]">
+                  Free wa.me Mode
+                </span>
               </div>
 
-              <div>
-                <label className="block text-sm font-medium text-[#E8E0D5]">Category</label>
-                <select
-                  value={tplCategory}
-                  onChange={(e) => setTplCategory(e.target.value as WhatsAppTemplateCategory)}
-                  className="ring-accent mt-1 min-h-[42px] w-full rounded-xl border border-[#2D2A2E] bg-[#111112] px-3 text-sm text-[#F5F0E8] focus:outline-none"
-                >
-                  {TEMPLATE_CATEGORIES.map((c) => (
-                    <option key={c.value} value={c.value}>
-                      {c.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
+              <div className="space-y-4">
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-[#5C635C]">
+                    Campaign Name
+                  </label>
+                  <input
+                    type="text"
+                    value={campaignName}
+                    onChange={(e) => setCampaignName(e.target.value)}
+                    placeholder="e.g. Weekend Karahi Special"
+                    className="w-full rounded-xl border border-[#E5EDE3] px-3.5 py-2.5 text-sm text-[#252A25] focus:border-[#548B55] focus:outline-none"
+                  />
+                </div>
 
-              <div>
-                <label className="block text-sm font-medium text-[#E8E0D5]">Message Body *</label>
-                <textarea
-                  rows={4}
-                  required
-                  value={tplBody}
-                  onChange={(e) => setTplBody(e.target.value)}
-                  placeholder="Use {customer_name}, {restaurant_name}, {last_order}, {order_number}"
-                  className="ring-accent mt-1 w-full rounded-xl border border-[#2D2A2E] bg-[#111112] px-3.5 py-2.5 text-sm text-[#F5F0E8] placeholder:text-[#7D7672] focus:outline-none"
-                />
-              </div>
+                {templates.length > 0 && (
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-[#5C635C]">
+                      Starter Template (optional)
+                    </label>
+                    <select
+                      value={selectedTemplateId}
+                      onChange={(e) => handleApplyTemplate(e.target.value)}
+                      className="w-full rounded-xl border border-[#E5EDE3] px-3.5 py-2.5 text-sm text-[#252A25] focus:border-[#548B55] focus:outline-none"
+                    >
+                      <option value="">Write a custom message or pick a template...</option>
+                      {templates.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.title}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
 
-              <label className="flex items-center gap-2 text-xs text-[#AAA4A0]">
-                <input
-                  type="checkbox"
-                  checked={tplTransactional}
-                  onChange={(e) => setTplTransactional(e.target.checked)}
-                  className="h-4 w-4 rounded border-[#3F393D] accent-[var(--accent)]"
-                />
-                Transactional order message (not promotional marketing)
-              </label>
+                <div>
+                  <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+                    <label className="text-xs font-medium text-[#5C635C]">
+                      Personalized Message *
+                    </label>
+                    <div className="flex flex-wrap gap-1.5">
+                      {VARIABLE_TOKENS.map((token) => (
+                        <button
+                          key={token}
+                          type="button"
+                          onClick={() => handleInsertVariable(token)}
+                          className="rounded-md border border-[#D5E6D2] bg-[#F3F8F1] px-2 py-0.5 text-[11px] font-medium text-[#244B32] hover:bg-[#E6F4E7]"
+                        >
+                          {token}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <textarea
+                    rows={5}
+                    value={messageBody}
+                    onChange={(e) => setMessageBody(e.target.value)}
+                    className="w-full rounded-xl border border-[#E5EDE3] px-3.5 py-2.5 text-sm text-[#252A25] focus:border-[#548B55] focus:outline-none"
+                  />
+                </div>
 
-              <div className="flex justify-end gap-2.5 border-t border-[#2D2A2E] pt-4">
+                {/* ONE MAIN START CAMPAIGN BUTTON */}
                 <button
                   type="button"
-                  onClick={() => setTplModalOpen(false)}
-                  className="min-h-[40px] rounded-xl border border-[#3F393D] bg-[#242225] px-4 text-xs font-medium text-[#F5F0E8]"
+                  disabled={startingCampaign || eligibleSelected.length === 0 || !messageBody.trim()}
+                  onClick={() => void handleStartCampaign()}
+                  className="btn-accent flex w-full items-center justify-center gap-2 rounded-xl px-5 py-3 text-sm font-medium shadow-sm"
                 >
-                  Cancel
+                  {startingCampaign ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Play className="h-4 w-4" />
+                  )}
+                  Start Campaign ({eligibleSelected.length} Customer
+                  {eligibleSelected.length === 1 ? '' : 's'})
                 </button>
-                <button
-                  type="submit"
-                  disabled={savingTpl}
-                  className="min-h-[40px] rounded-xl bg-accent px-5 text-xs font-bold text-copper-ink disabled:opacity-50"
-                >
-                  {savingTpl ? 'Saving...' : 'Save Template'}
-                </button>
+
+                <p className="text-[11px] leading-relaxed text-[#747B74]">
+                  No paid WhatsApp API or token required. Uses official click-to-chat{' '}
+                  <code>wa.me</code> links with your own browser WhatsApp Web session. You review
+                  and manually press Send for each customer.
+                </p>
               </div>
-            </form>
+            </div>
+
+            {/* Live Personalized Preview */}
+            <div className="space-y-4 lg:col-span-5">
+              <div className="rounded-2xl border border-[#E5EDE3] bg-[#F3F8F1]/60 p-5">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="font-heading text-sm font-semibold text-[#252A25]">
+                    Personalized Preview
+                  </h3>
+                  {previewPool.length > 1 && (
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPreviewIdx((i) => (i - 1 + previewPool.length) % previewPool.length)
+                        }
+                        className="rounded-lg border border-[#DCE8D9] bg-[#FFFFFF] p-1 text-[#5C635C] hover:bg-[#E9F2E5]"
+                        aria-label="Previous preview customer"
+                      >
+                        <ChevronLeft className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPreviewIdx((i) => (i + 1) % previewPool.length)}
+                        className="rounded-lg border border-[#DCE8D9] bg-[#FFFFFF] p-1 text-[#5C635C] hover:bg-[#E9F2E5]"
+                        aria-label="Next preview customer"
+                      >
+                        <ChevronRight className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  )}
+                </div>
+                <div className="mt-3 rounded-2xl border border-[#D5E6D2] bg-[#FFFFFF] p-4 text-sm whitespace-pre-wrap leading-relaxed text-[#252A25]">
+                  {messagePreview}
+                </div>
+                {sampleRecipient ? (
+                  <p className="mt-2.5 text-[11px] text-[#747B74]">
+                    Previewing for{' '}
+                    <strong className="text-[#252A25]">
+                      {sampleRecipient.full_name || 'Valued Guest'}
+                    </strong>{' '}
+                    ({formatPkPhoneE164(sampleRecipient.phone_normalized)})
+                  </p>
+                ) : (
+                  <p className="mt-2.5 text-[11px] text-[#747B74]">
+                    No opted-in customer records yet to preview personalized fields.
+                  </p>
+                )}
+              </div>
+
+              {eligibleSelected.length === 0 && (
+                <div className="rounded-2xl border border-[#E5EDE3] bg-[#FFFFFF] p-4 text-xs text-[#5C635C]">
+                  Go to the <strong>Customer List</strong> tab to select one or more opted-in
+                  customers, or click <strong>Select All Opted-In</strong>.
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div className="overflow-hidden rounded-2xl border border-[#E5EDE3] bg-[#FFFFFF] shadow-xs">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead className="border-b border-[#E5EDE3] bg-[#F3F8F1]/60 text-xs font-medium uppercase tracking-wider text-[#747B74]">
+                <tr>
+                  <th className="px-4 py-3">Campaign</th>
+                  <th className="px-4 py-3">Workflow</th>
+                  <th className="px-4 py-3 text-center">Recipients</th>
+                  <th className="px-4 py-3 text-center">Opened</th>
+                  <th className="px-4 py-3 text-center">Confirmed</th>
+                  <th className="px-4 py-3 text-right">Resume</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#EEF3EC]">
+                {campaigns.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="px-4 py-10 text-center text-sm text-[#747B74]">
+                      No campaigns created yet.
+                    </td>
+                  </tr>
+                ) : (
+                  campaigns.map((camp) => (
+                    <tr key={camp.id} className="hover:bg-[#FAFDF9]">
+                      <td className="px-4 py-3">
+                        <p className="font-medium text-[#252A25]">{camp.name}</p>
+                        <p className="text-[11px] text-[#747B74]">
+                          {formatOrderDateTime(camp.created_at)}
+                        </p>
+                      </td>
+                      <td className="px-4 py-3 text-xs text-[#5C635C]">
+                        Free WhatsApp Web Queue
+                      </td>
+                      <td className="px-4 py-3 text-center tabular-nums">
+                        {camp.total_recipients}
+                      </td>
+                      <td className="px-4 py-3 text-center tabular-nums text-[#8A5A10]">
+                        {camp.opened_count}
+                      </td>
+                      <td className="px-4 py-3 text-center tabular-nums text-[#244B32]">
+                        {camp.confirmed_count ?? 0}
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <button
+                          type="button"
+                          onClick={() => void inspectCampaign(camp)}
+                          className="rounded-lg border border-[#E5EDE3] px-3 py-1 text-xs font-medium text-[#244B32] hover:bg-[#F3F8F1]"
+                        >
+                          Open Queue
+                        </button>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
           </div>
         </div>
       )}
 
-      <ConfirmDialog
-        open={Boolean(deletingTpl)}
-        title="Delete template?"
-        description={`"${deletingTpl?.title || ''}" will be removed. Past campaigns keep their message history.`}
-        confirmLabel="Delete Template"
-        destructive
-        onConfirm={() => void handleConfirmDeleteTemplate()}
-        onCancel={() => setDeletingTpl(null)}
-      />
+      {/* Customer Order History Modal */}
+      {historyCustomer && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#252A25]/45 p-4 backdrop-blur-[2px]"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="max-h-[85vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-[#E5EDE3] bg-[#FFFFFF] p-6 shadow-2xl">
+            <div className="flex items-start justify-between gap-3 border-b border-[#E5EDE3] pb-3">
+              <div>
+                <h3 className="font-heading text-lg font-semibold text-[#252A25]">
+                  {historyCustomer.full_name || 'Valued Guest'}
+                </h3>
+                <p className="text-xs text-[#747B74]">
+                  {formatPkPhoneE164(historyCustomer.phone_normalized)} ·{' '}
+                  {historyCustomer.total_orders} orders · {formatPKR(historyCustomer.total_spent)}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setHistoryCustomer(null)}
+                className="rounded-lg p-1.5 text-[#747B74] hover:bg-[#F3F8F1]"
+              >
+                <X className="h-4.5 w-4.5" />
+              </button>
+            </div>
+            <div className="mt-4 space-y-3">
+              {loadingHistory ? (
+                <div className="flex items-center justify-center py-8 text-sm text-[#747B74]">
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin text-[#548B55]" />
+                  Loading order history...
+                </div>
+              ) : historyOrders.length === 0 ? (
+                <p className="py-6 text-center text-sm text-[#747B74]">No linked orders found.</p>
+              ) : (
+                historyOrders.map((o) => (
+                  <div
+                    key={o.id}
+                    className="rounded-xl border border-[#E5EDE3] bg-[#FAFDF9] p-3.5 text-xs"
+                  >
+                    <div className="flex items-center justify-between font-medium text-[#252A25]">
+                      <span>{o.order_number}</span>
+                      <span className="tabular-nums text-[#244B32]">
+                        {formatPKR(o.total_amount)}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 text-[#747B74]">{formatOrderDateTime(o.created_at)}</p>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </StaffLayout>
   );
 }

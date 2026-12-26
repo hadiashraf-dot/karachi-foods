@@ -3,6 +3,7 @@ import { DEFAULT_RESTAURANT_SLUG } from '../lib/format';
 import type {
   CartItem,
   OrderType,
+  PaymentMethod,
   PlaceOrderResponse,
   PublicTrackedOrder,
 } from '../types/database';
@@ -32,6 +33,9 @@ export interface PlaceOrderInput {
   customerName: string;
   customerPhone?: string | null;
   specialInstructions?: string | null;
+  paymentMethod?: PaymentMethod;
+  paymentReference?: string | null;
+  paymentReceiptPath?: string | null;
   items: CartItem[];
   idempotencyKey: string;
   clientFingerprint?: string | null;
@@ -39,6 +43,7 @@ export interface PlaceOrderInput {
 
 export async function submitCustomerOrder(input: PlaceOrderInput): Promise<PlaceOrderResponse> {
   const sb = requireSupabase();
+  const paymentMethod: PaymentMethod = input.paymentMethod || 'cash';
 
   const payloadItems = input.items.map((item) => ({
     menu_item_id: item.menu_item_id,
@@ -57,22 +62,42 @@ export async function submitCustomerOrder(input: PlaceOrderInput): Promise<Place
     p_customer_name: input.customerName.trim() || 'Guest',
     p_customer_phone: input.customerPhone?.trim() || null,
     p_special_instructions: input.specialInstructions?.trim() || null,
-    p_payment_method: 'cash',
+    p_payment_method: paymentMethod,
     p_items: payloadItems,
     p_idempotency_key: input.idempotencyKey,
   };
 
-  let { data, error } = await sb.rpc('place_order', {
+  const withPinAndFp = {
     ...baseParams,
     p_table_pin: input.orderType === 'dine_in' ? input.tablePin?.trim() || null : null,
     p_client_fingerprint: input.clientFingerprint || getClientFingerprint(),
+  };
+
+  // Try latest 13-arg RPC (supports online payment proof)
+  let { data, error } = await sb.rpc('place_order', {
+    ...withPinAndFp,
+    p_payment_reference:
+      paymentMethod === 'cash' ? null : input.paymentReference?.trim() || null,
+    p_payment_receipt_path:
+      paymentMethod === 'cash' ? null : input.paymentReceiptPath?.trim() || null,
   });
 
-  // Backwards compatibility if the 20261224_kds_branding_antispam migration has not been run yet
+  // Backwards compatibility if 20261226 migration hasn't run yet
   if (error && (error.code === 'PGRST202' || /could not find the function/i.test(error.message))) {
-    const fallback = await sb.rpc('place_order', baseParams);
-    data = fallback.data;
-    error = fallback.error;
+    if (paymentMethod !== 'cash') {
+      throw new Error(
+        'Online payments require the latest database migration. Please ask restaurant staff or choose Cash / Pay at Restaurant.'
+      );
+    }
+    const mid = await sb.rpc('place_order', { ...withPinAndFp, p_payment_method: 'cash' });
+    data = mid.data;
+    error = mid.error;
+
+    if (error && (error.code === 'PGRST202' || /could not find the function/i.test(error.message))) {
+      const legacy = await sb.rpc('place_order', { ...baseParams, p_payment_method: 'cash' });
+      data = legacy.data;
+      error = legacy.error;
+    }
   }
 
   if (error) {
@@ -123,6 +148,8 @@ export async function fetchOrderByCode(code: string): Promise<PublicTrackedOrder
   const order = data as PublicTrackedOrder;
   return {
     ...order,
+    payment_method: order.payment_method || 'cash',
+    payment_status: order.payment_status || 'unpaid',
     subtotal: Number(order.subtotal) || 0,
     tax_amount: Number(order.tax_amount) || 0,
     service_charge_amount: Number(order.service_charge_amount) || 0,
@@ -137,11 +164,6 @@ export async function fetchOrderByCode(code: string): Promise<PublicTrackedOrder
   };
 }
 
-/**
- * Subscribe to real-time broadcast notifications for a single customer tracking code.
- * Customer pages do NOT read raw `orders` rows via RLS — instead staff status updates
- * emit a lightweight broadcast event, prompting a secure RPC refetch.
- */
 export function subscribeToOrderTracking(
   trackingCode: string,
   onOrderChanged: () => void,
@@ -172,9 +194,6 @@ export function subscribeToOrderTracking(
   };
 }
 
-/**
- * Notify any open customer tracking screen that an order status changed.
- */
 export async function broadcastOrderStatusChange(trackingCode: string, status: string): Promise<void> {
   if (!supabase || !trackingCode) return;
   const sb = supabase;

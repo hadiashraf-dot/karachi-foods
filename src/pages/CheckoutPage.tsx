@@ -1,413 +1,417 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   ArrowLeft,
-  AlertCircle,
   Banknote,
+  Building2,
+  Check,
+  Copy,
   KeyRound,
+  Loader2,
+  MapPin,
   ShieldCheck,
   ShoppingBag,
-  UtensilsCrossed,
+  Smartphone,
+  Upload,
+  AlertCircle,
+  X,
 } from 'lucide-react';
-import { CustomerHeader } from '../components/customer/CustomerHeader';
-import { SupabaseNotice } from '../components/ui/SupabaseNotice';
-import { useBranding } from '../context/BrandingContext';
 import { useCart } from '../context/CartContext';
 import { useToast } from '../context/ToastContext';
+import { useBranding } from '../context/BrandingContext';
 import { fetchPublicSettings } from '../services/menuService';
 import {
-  getClientFingerprint,
   recordOrderMarketingConsent,
   submitCustomerOrder,
 } from '../services/orderService';
-import { getReadableError, isSupabaseConfigured } from '../services/supabase';
+import { uploadPaymentReceipt } from '../services/storageService';
+import { isSupabaseConfigured } from '../services/supabase';
 import { DEFAULT_RESTAURANT_SLUG, formatPKR } from '../lib/format';
-import {
-  generateIdempotencyKey,
-  isValidPakistaniPhone,
-  normalizePakistaniPhone,
-} from '../lib/validation';
-import type { OrderType, RestaurantSettings } from '../types/database';
+import { formatPkPhoneE164, normalizePkPhoneForCrm } from '../services/crmService';
+import { generateIdempotencyKey } from '../lib/validation';
+import { FoodImage } from '../components/ui/FoodImage';
+import { SupabaseNotice } from '../components/ui/SupabaseNotice';
+import type { OrderType, PaymentMethod, RestaurantSettings } from '../types/database';
 
-const TURNSTILE_SITE_KEY = (import.meta.env.VITE_TURNSTILE_SITE_KEY as string | undefined)?.trim() || '';
-
-interface TurnstileWindow extends Window {
-  turnstile?: {
-    render: (container: HTMLElement, options: Record<string, unknown>) => string;
-    reset: (widgetId: string) => void;
-    remove: (widgetId: string) => void;
-  };
+function isValidFlexiblePkPhone(raw: string): boolean {
+  const norm = normalizePkPhoneForCrm(raw);
+  return Boolean(norm && /^03[0-9]{9}$/.test(norm));
 }
 
 export function CheckoutPage() {
   const navigate = useNavigate();
-  const { items, subtotal, tableCode, clearCart } = useCart();
-  const { branding, applySettings } = useBranding();
+  const { items, tableCode, subtotal, clearCart } = useCart();
+  const restaurantSlug = DEFAULT_RESTAURANT_SLUG;
   const { showToast } = useToast();
+  const { branding, applySettings } = useBranding();
 
   const [settings, setSettings] = useState<RestaurantSettings | null>(null);
-  const [loadingSettings, setLoadingSettings] = useState<boolean>(isSupabaseConfigured);
+  const [loadingSettings, setLoadingSettings] = useState(true);
   const [orderType, setOrderType] = useState<OrderType>(tableCode ? 'dine_in' : 'takeaway');
+  const [manualTableCode, setManualTableCode] = useState(tableCode || '');
+  const [tablePin, setTablePin] = useState('');
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
   const [specialInstructions, setSpecialInstructions] = useState('');
-  const [tablePin, setTablePin] = useState('');
   const [marketingOptIn, setMarketingOptIn] = useState(false);
-  const [honeypot, setHoneypot] = useState('');
-  const [captchaToken, setCaptchaToken] = useState<string>('');
-  const [submitting, setSubmitting] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
+  // Payment state
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cash');
+  const [paymentReference, setPaymentReference] = useState('');
+  const [receiptFile, setReceiptFile] = useState<File | null>(null);
+  const [receiptPreview, setReceiptPreview] = useState<string | null>(null);
+  const [copiedField, setCopiedField] = useState<string | null>(null);
+
+  // Honeypot + dwell-time anti-spam
+  const [honeypot, setHoneypot] = useState('');
+  const loadedAtRef = useRef<number>(Date.now());
   const idempotencyKeyRef = useRef<string>(generateIdempotencyKey());
-  const inFlightRef = useRef<boolean>(false);
-  const mountedAtRef = useRef<number>(Date.now());
-  const turnstileContainerRef = useRef<HTMLDivElement | null>(null);
-  const turnstileWidgetIdRef = useRef<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!isSupabaseConfigured) {
-      setLoadingSettings(false);
-      return;
-    }
     let active = true;
-    fetchPublicSettings(DEFAULT_RESTAURANT_SLUG)
-      .then((data) => {
+    const load = async () => {
+      if (!isSupabaseConfigured) {
+        setLoadingSettings(false);
+        return;
+      }
+      try {
+        const s = await fetchPublicSettings(restaurantSlug || DEFAULT_RESTAURANT_SLUG);
         if (!active) return;
-        setSettings(data);
-        applySettings(data);
-        if (orderType === 'dine_in' && !data.dine_in_enabled && data.takeaway_enabled) {
-          setOrderType('takeaway');
-        } else if (orderType === 'takeaway' && !data.takeaway_enabled && data.dine_in_enabled) {
+        setSettings(s);
+        applySettings(s);
+        if (tableCode && s.dine_in_enabled) {
           setOrderType('dine_in');
+        } else if (!s.dine_in_enabled && s.takeaway_enabled) {
+          setOrderType('takeaway');
         }
-      })
-      .catch(() => {
-        // Handled cleanly on submit
-      })
-      .finally(() => {
+      } catch (err) {
+        if (!active) return;
+        setError(err instanceof Error ? err.message : 'Unable to load checkout settings.');
+      } finally {
         if (active) setLoadingSettings(false);
-      });
+      }
+    };
+    void load();
     return () => {
       active = false;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [restaurantSlug, tableCode, applySettings]);
 
   useEffect(() => {
-    if (!TURNSTILE_SITE_KEY || items.length === 0 || !turnstileContainerRef.current) return;
-
-    const win = window as TurnstileWindow;
-    const renderWidget = () => {
-      if (!win.turnstile || !turnstileContainerRef.current) return;
-      if (turnstileWidgetIdRef.current) {
-        try {
-          win.turnstile.remove(turnstileWidgetIdRef.current);
-        } catch {
-          // Ignore cleanup errors
-        }
-      }
-      turnstileWidgetIdRef.current = win.turnstile.render(turnstileContainerRef.current, {
-        sitekey: TURNSTILE_SITE_KEY,
-        theme: 'dark',
-        callback: (token: string) => setCaptchaToken(token),
-        'expired-callback': () => setCaptchaToken(''),
-        'error-callback': () => setCaptchaToken(''),
-      });
-    };
-
-    if (win.turnstile) {
-      renderWidget();
-    } else {
-      const existingScript = document.querySelector<HTMLScriptElement>('script[data-turnstile="true"]');
-      if (existingScript) {
-        existingScript.addEventListener('load', renderWidget);
-        return () => existingScript.removeEventListener('load', renderWidget);
-      }
-      const script = document.createElement('script');
-      script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
-      script.async = true;
-      script.defer = true;
-      script.dataset.turnstile = 'true';
-      script.addEventListener('load', renderWidget);
-      document.head.appendChild(script);
-    }
-
     return () => {
-      if (turnstileWidgetIdRef.current && win.turnstile) {
-        try {
-          win.turnstile.remove(turnstileWidgetIdRef.current);
-        } catch {
-          // Ignore cleanup errors
-        }
-        turnstileWidgetIdRef.current = null;
-      }
+      if (receiptPreview) URL.revokeObjectURL(receiptPreview);
     };
-  }, [items.length]);
+  }, [receiptPreview]);
 
-  const taxPercent = Number(settings?.tax_percent) || 0;
-  const servicePercent = Number(settings?.service_charge_percent) || 0;
-  const requireTablePin = Boolean(settings?.require_table_pin);
+  const taxPercent = Number(settings?.tax_percent ?? branding.taxPercent) || 0;
+  const servicePercent = Number(settings?.service_charge_percent ?? branding.serviceChargePercent) || 0;
+  const taxAmount = Math.round(subtotal * (taxPercent / 100));
+  const serviceAmount = Math.round(subtotal * (servicePercent / 100));
+  const total = subtotal + taxAmount + serviceAmount;
 
-  const totals = useMemo(() => {
-    const taxAmount = Math.round(subtotal * (taxPercent / 100));
-    const serviceAmount = Math.round(subtotal * (servicePercent / 100));
-    return {
-      taxAmount,
-      serviceAmount,
-      grandTotal: subtotal + taxAmount + serviceAmount,
-    };
-  }, [subtotal, taxPercent, servicePercent]);
+  const onlinePaymentsEnabled = settings?.online_payments_enabled !== false && branding.onlinePaymentsEnabled;
+  const hasEasypaisaDetails = Boolean(
+    settings?.easypaisa_account_number || branding.easypaisaAccountNumber
+  );
+  const hasBankDetails = Boolean(
+    settings?.bank_account_number || settings?.bank_iban || branding.bankAccountNumber || branding.bankIban
+  );
 
-  const restaurantName = settings?.restaurant_name || branding.restaurantName;
-  const backMenuUrl = tableCode
-    ? `/menu/${DEFAULT_RESTAURANT_SLUG}?table=${encodeURIComponent(tableCode)}`
-    : `/menu/${DEFAULT_RESTAURANT_SLUG}`;
+  const handleCopy = async (label: string, value: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedField(label);
+      showToast(`${label} copied`, 'success');
+      window.setTimeout(() => setCopiedField(null), 1800);
+    } catch {
+      showToast('Copy failed. Please select and copy manually.', 'error');
+    }
+  };
+
+  const handleReceiptSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      setError('Please upload a receipt screenshot in JPG, PNG, or WebP format.');
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setError('Receipt screenshot must be smaller than 5 MB.');
+      return;
+    }
+    setError(null);
+    if (receiptPreview) URL.revokeObjectURL(receiptPreview);
+    setReceiptFile(file);
+    setReceiptPreview(URL.createObjectURL(file));
+  };
+
+  const clearReceipt = () => {
+    if (receiptPreview) URL.revokeObjectURL(receiptPreview);
+    setReceiptFile(null);
+    setReceiptPreview(null);
+    if (fileInputRef.current) fileInputRef.current.value = '';
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (inFlightRef.current || submitting) return;
-    setErrorMessage(null);
+    setError(null);
 
-    if (honeypot.trim().length > 0) {
-      setErrorMessage('Submission could not be verified. Please refresh and try again.');
-      return;
-    }
-    if (Date.now() - mountedAtRef.current < 1500) {
-      setErrorMessage('Please take a moment to review your order before submitting.');
+    if (honeypot.trim() !== '') {
+      setError('Order could not be processed. Please try again.');
       return;
     }
 
-    if (!isSupabaseConfigured) {
-      setErrorMessage('Database is not connected yet. Orders cannot be placed until Supabase is configured.');
+    if (Date.now() - loadedAtRef.current < 1500) {
+      setError('Please take a moment to review your order before submitting.');
       return;
     }
+
     if (items.length === 0) {
-      setErrorMessage('Your cart is empty. Please add items from the menu.');
+      setError('Your cart is empty.');
       return;
     }
-    if (items.some((i) => !i.is_available)) {
-      setErrorMessage('Please remove unavailable items from your cart before placing the order.');
-      return;
-    }
+
     if (settings && !settings.is_accepting_orders) {
-      setErrorMessage('The restaurant is not accepting orders right now.');
+      setError('The restaurant is not accepting online orders right now.');
       return;
     }
-    if (orderType === 'dine_in' && !tableCode) {
-      setErrorMessage('Please scan your table QR code to place a dine-in order, or choose Takeaway.');
+
+    const effectiveTable = orderType === 'dine_in' ? (tableCode || manualTableCode).trim() : null;
+    if (orderType === 'dine_in' && !effectiveTable) {
+      setError('Please enter your table number for dine-in orders.');
       return;
     }
-    if (orderType === 'dine_in' && requireTablePin && tablePin.trim().length < 4) {
-      setErrorMessage('Please enter the dine-in table verification PIN provided by your server.');
-      return;
-    }
-    if (TURNSTILE_SITE_KEY && !captchaToken) {
-      setErrorMessage('Please complete the security verification check before placing your order.');
+
+    if (orderType === 'dine_in' && settings?.require_table_pin && tablePin.trim().length < 4) {
+      setError('Please enter the dine-in verification PIN provided by your server.');
       return;
     }
 
     const cleanName = customerName.trim();
-    const cleanPhone = normalizePakistaniPhone(customerPhone);
+    const rawPhone = customerPhone.trim();
 
-    if (orderType === 'takeaway') {
-      if (cleanName.length < 2) {
-        setErrorMessage('Please enter your full name for takeaway orders.');
-        return;
-      }
-      if (!isValidPakistaniPhone(cleanPhone)) {
-        setErrorMessage('Please enter a valid Pakistani mobile number (format: 03XXXXXXXXX).');
-        return;
-      }
-    } else if (cleanPhone && !isValidPakistaniPhone(cleanPhone)) {
-      setErrorMessage('If providing a phone number, please use format 03XXXXXXXXX.');
+    if (orderType === 'takeaway' && cleanName.length < 2) {
+      setError('Please enter your full name for takeaway orders.');
       return;
     }
 
-    inFlightRef.current = true;
-    setSubmitting(true);
+    if (orderType === 'takeaway' && !isValidFlexiblePkPhone(rawPhone)) {
+      setError('Please enter a valid Pakistani WhatsApp/mobile number (e.g. 03001234567 or +923001234567).');
+      return;
+    }
 
+    if (rawPhone && !isValidFlexiblePkPhone(rawPhone)) {
+      setError('Please enter a valid Pakistani mobile number (03XXXXXXXXX or +923XXXXXXXXX).');
+      return;
+    }
+
+    if (paymentMethod !== 'cash') {
+      if (!onlinePaymentsEnabled) {
+        setError('Online payments are currently disabled. Please choose Cash / Pay at Restaurant.');
+        return;
+      }
+      if (!paymentReference.trim() && !receiptFile) {
+        setError('Please enter your transaction/reference ID or upload your payment screenshot.');
+        return;
+      }
+    }
+
+    setSubmitting(true);
     try {
+      let receiptPath: string | null = null;
+      if (paymentMethod !== 'cash' && receiptFile) {
+        receiptPath = await uploadPaymentReceipt(receiptFile);
+      }
+
+      const normalizedPhone = rawPhone ? normalizePkPhoneForCrm(rawPhone) : null;
+
       const response = await submitCustomerOrder({
-        restaurantSlug: DEFAULT_RESTAURANT_SLUG,
+        restaurantSlug: restaurantSlug || DEFAULT_RESTAURANT_SLUG,
         orderType,
-        tableCode: orderType === 'dine_in' ? tableCode : null,
-        tablePin: orderType === 'dine_in' && requireTablePin ? tablePin.trim() : null,
+        tableCode: effectiveTable,
+        tablePin: orderType === 'dine_in' ? tablePin.trim() || null : null,
         customerName: cleanName || 'Guest',
-        customerPhone: cleanPhone || null,
+        customerPhone: normalizedPhone,
         specialInstructions: specialInstructions.trim() || null,
+        paymentMethod,
+        paymentReference: paymentMethod === 'cash' ? null : paymentReference.trim() || null,
+        paymentReceiptPath: receiptPath,
         items,
         idempotencyKey: idempotencyKeyRef.current,
-        clientFingerprint: getClientFingerprint(),
       });
 
-      if (marketingOptIn && cleanPhone) {
-        void recordOrderMarketingConsent(response.tracking_code, true);
+      if (marketingOptIn && normalizedPhone) {
+        await recordOrderMarketingConsent(response.tracking_code, true);
       }
 
       clearCart();
-      showToast(`Order ${response.order_number} placed successfully.`);
-      navigate(`/order-confirmation?code=${encodeURIComponent(response.tracking_code)}`, {
+      showToast(`Order ${response.order_number} placed successfully!`, 'success');
+      navigate(`/order-confirmation/${encodeURIComponent(response.tracking_code)}`, {
         replace: true,
+        state: { confirmation: response },
       });
     } catch (err) {
-      setErrorMessage(getReadableError(err, 'Failed to place order. Please try again.'));
-      const win = window as TurnstileWindow;
-      if (turnstileWidgetIdRef.current && win.turnstile) {
-        try {
-          win.turnstile.reset(turnstileWidgetIdRef.current);
-          setCaptchaToken('');
-        } catch {
-          // Ignore reset errors
-        }
-      }
+      setError(err instanceof Error ? err.message : 'Unable to place your order.');
     } finally {
-      inFlightRef.current = false;
       setSubmitting(false);
     }
   };
 
-  return (
-    <div className="min-h-screen bg-[#111112] pb-16 text-[#F5F0E8]">
-      <CustomerHeader
-        restaurantName={restaurantName}
-        logoUrl={settings?.logo_url ?? branding.logoUrl}
-        showCartButton={false}
-      />
+  if (!isSupabaseConfigured) {
+    return (
+      <div className="min-h-screen bg-[#F3F8F1]/60 px-4 py-10">
+        <SupabaseNotice
+          title="Ordering temporarily unavailable"
+          description="Database-backed checkout cannot place orders until VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY are configured in your environment."
+        />
+      </div>
+    );
+  }
 
-      <main className="mx-auto max-w-4xl px-4 pt-7 sm:px-6 sm:pt-10">
-        <Link
-          to={backMenuUrl}
-          className="inline-flex min-h-[40px] items-center gap-1.5 text-sm font-medium text-[#AAA4A0] transition-colors hover:text-[#F5F0E8]"
-        >
-          <ArrowLeft className="h-4 w-4" />
-          Back to Menu
-        </Link>
-
-        <h1 className="mt-3 font-display text-3xl font-semibold tracking-tight text-[#F5F0E8] sm:text-4xl">
-          Confirm Your Order
-        </h1>
-        <p className="mt-1.5 text-sm text-[#AAA4A0]">
-          Review your table selection and guest details. Payment is collected in cash.
-        </p>
-
-        {!isSupabaseConfigured ? (
-          <div className="mt-6">
-            <SupabaseNotice audience="customer" />
+  if (items.length === 0) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#F3F8F1] px-4 py-12">
+        <div className="w-full max-w-md rounded-2xl border border-[#E5EDE3] bg-[#FFFFFF] p-8 text-center shadow-sm">
+          <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-[#F3F8F1] text-[#548B55]">
+            <ShoppingBag className="h-6 w-6" />
           </div>
-        ) : items.length === 0 ? (
-          <div className="mt-8 rounded-xl border border-[#2D2A2E] bg-[#1C1B1D] p-10 text-center">
-            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-lg border border-[#C58B68]/30 bg-[#C58B68]/10 text-[#C58B68]">
-              <ShoppingBag className="h-5 w-5" />
-            </div>
-            <h2 className="mt-4 font-display text-2xl font-semibold text-[#F5F0E8]">
-              Your order is empty
-            </h2>
-            <p className="mt-1.5 text-sm text-[#AAA4A0]">
-              Select dishes from tonight&apos;s menu before checking out.
-            </p>
-            <Link
-              to={backMenuUrl}
-              className="bg-accent mt-6 inline-flex min-h-[44px] items-center rounded-lg px-6 py-2.5 text-sm font-semibold text-accent-ink"
-            >
-              Browse Menu
-            </Link>
+          <h1 className="font-heading text-xl font-semibold text-[#252A25]">Your cart is empty</h1>
+          <p className="mt-2 text-sm text-[#747B74]">
+            Add freshly prepared dishes from our menu before checking out.
+          </p>
+          <Link
+            to={`/menu/${restaurantSlug || DEFAULT_RESTAURANT_SLUG}${tableCode ? `?table=${encodeURIComponent(tableCode)}` : ''}`}
+            className="btn-accent mt-6 inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-medium"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            Return to Menu
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-[#F3F8F1]/60 pb-16 text-[#252A25]">
+      <header className="sticky top-0 z-20 border-b border-[#E5EDE3] bg-[#FFFFFF]/95 backdrop-blur-md">
+        <div className="mx-auto flex h-16 max-w-5xl items-center justify-between px-4 sm:px-6">
+          <Link
+            to={`/menu/${restaurantSlug || DEFAULT_RESTAURANT_SLUG}${tableCode ? `?table=${encodeURIComponent(tableCode)}` : ''}`}
+            className="inline-flex items-center gap-2 text-sm font-medium text-[#5C635C] transition hover:text-[#244B32]"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            Back to Menu
+          </Link>
+          <span className="font-heading text-base font-semibold text-[#252A25]">Checkout</span>
+          <div className="w-20" />
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-5xl px-4 py-8 sm:px-6">
+        {loadingSettings ? (
+          <div className="flex items-center justify-center py-20 text-sm text-[#747B74]">
+            <Loader2 className="mr-2 h-5 w-5 animate-spin text-[#548B55]" />
+            Loading checkout options...
           </div>
         ) : (
-          <form onSubmit={handleSubmit} className="mt-7 grid grid-cols-1 gap-6 lg:grid-cols-12">
-            {/* Hidden honeypot */}
-            <div aria-hidden="true" className="hidden">
-              <label htmlFor="website_url">Website</label>
-              <input
-                id="website_url"
-                name="website_url"
-                type="text"
-                tabIndex={-1}
-                autoComplete="off"
-                value={honeypot}
-                onChange={(e) => setHoneypot(e.target.value)}
-              />
-            </div>
+          <form onSubmit={handleSubmit} className="grid grid-cols-1 gap-8 lg:grid-cols-12">
+            {/* Hidden honeypot field */}
+            <input
+              type="text"
+              name="website_url"
+              value={honeypot}
+              onChange={(e) => setHoneypot(e.target.value)}
+              tabIndex={-1}
+              autoComplete="off"
+              className="hidden"
+              aria-hidden="true"
+            />
 
-            {/* Left Form Column */}
             <div className="space-y-6 lg:col-span-7">
-              <section className="rounded-xl border border-[#2D2A2E] bg-[#1C1B1D] p-5 sm:p-6">
-                <h2 className="font-display text-lg font-semibold text-[#F5F0E8]">Service Type</h2>
+              {error && (
+                <div className="flex items-start gap-2.5 rounded-2xl border border-[#F3CACA] bg-[#FDF1F1] p-4 text-sm text-[#9F2B2B]">
+                  <AlertCircle className="mt-0.5 h-4.5 w-4.5 shrink-0" />
+                  <span>{error}</span>
+                </div>
+              )}
+
+              {/* Order Type */}
+              <section className="rounded-2xl border border-[#E5EDE3] bg-[#FFFFFF] p-5 shadow-xs sm:p-6">
+                <h2 className="font-heading text-lg font-semibold text-[#252A25]">
+                  Order Type
+                </h2>
                 <div className="mt-4 grid grid-cols-2 gap-3">
                   <button
                     type="button"
                     disabled={settings ? !settings.dine_in_enabled : false}
                     onClick={() => setOrderType('dine_in')}
-                    className={`flex min-h-[60px] flex-col items-start justify-center rounded-lg border px-4 py-2.5 text-left transition-colors disabled:opacity-45 ${
+                    className={`rounded-xl border px-4 py-3 text-left text-sm font-medium transition ${
                       orderType === 'dine_in'
-                        ? 'border-[#C58B68]/60 bg-[#7A263A]/20 text-[#F5F0E8]'
-                        : 'border-[#2D2A2E] bg-[#111112] text-[#AAA4A0] hover:border-[#3F393D]'
-                    }`}
+                        ? 'border-[#548B55] bg-[#F3F8F1] text-[#244B32]'
+                        : 'border-[#E5EDE3] bg-[#FFFFFF] text-[#5C635C] hover:bg-[#F3F8F1]/50'
+                    } disabled:cursor-not-allowed disabled:opacity-45`}
                   >
-                    <span className="inline-flex items-center gap-1.5 text-sm font-semibold">
-                      <UtensilsCrossed className="h-4 w-4 text-[#C58B68]" />
-                      Dine In
-                    </span>
-                    <span className="mt-0.5 text-xs text-[#AAA4A0]">
-                      {tableCode ? `Table ${tableCode}` : 'Requires table QR'}
+                    Dine-In
+                    <span className="mt-0.5 block text-xs font-normal text-[#747B74]">
+                      Served to your table
                     </span>
                   </button>
-
                   <button
                     type="button"
                     disabled={settings ? !settings.takeaway_enabled : false}
                     onClick={() => setOrderType('takeaway')}
-                    className={`flex min-h-[60px] flex-col items-start justify-center rounded-lg border px-4 py-2.5 text-left transition-colors disabled:opacity-45 ${
+                    className={`rounded-xl border px-4 py-3 text-left text-sm font-medium transition ${
                       orderType === 'takeaway'
-                        ? 'border-[#C58B68]/60 bg-[#7A263A]/20 text-[#F5F0E8]'
-                        : 'border-[#2D2A2E] bg-[#111112] text-[#AAA4A0] hover:border-[#3F393D]'
-                    }`}
+                        ? 'border-[#548B55] bg-[#F3F8F1] text-[#244B32]'
+                        : 'border-[#E5EDE3] bg-[#FFFFFF] text-[#5C635C] hover:bg-[#F3F8F1]/50'
+                    } disabled:cursor-not-allowed disabled:opacity-45`}
                   >
-                    <span className="inline-flex items-center gap-1.5 text-sm font-semibold">
-                      <ShoppingBag className="h-4 w-4 text-[#C58B68]" />
-                      Takeaway
+                    Takeaway
+                    <span className="mt-0.5 block text-xs font-normal text-[#747B74]">
+                      Pickup at counter
                     </span>
-                    <span className="mt-0.5 text-xs text-[#AAA4A0]">Pick up at counter</span>
                   </button>
                 </div>
 
                 {orderType === 'dine_in' && (
                   <div className="mt-4 space-y-3">
-                    <div className="rounded-lg border border-[#2D2A2E] bg-[#111112] px-4 py-3 text-sm">
-                      {tableCode ? (
-                        <p className="text-[#F5F0E8]">
-                          Assigned to <span className="font-mono font-semibold text-[#C58B68]">Table {tableCode}</span> from your QR scan.
-                        </p>
-                      ) : (
-                        <p className="text-rose-200">
-                          No table QR code detected. Scan the QR code on your table or select Takeaway.
-                        </p>
-                      )}
-                    </div>
-
-                    {requireTablePin && (
-                      <div className="rounded-lg border border-[#C58B68]/35 bg-[#111112] p-4">
-                        <label
-                          htmlFor="table-pin"
-                          className="flex items-center gap-2 text-sm font-semibold text-[#F5F0E8]"
-                        >
-                          <KeyRound className="h-4 w-4 text-[#C58B68]" />
-                          Table Verification PIN *
+                    {tableCode ? (
+                      <div className="flex items-center gap-2 rounded-xl border border-[#C8DFC6] bg-[#F3F8F1] px-3.5 py-2.5 text-sm font-medium text-[#244B32]">
+                        <MapPin className="h-4 w-4 text-[#548B55]" />
+                        Ordering for Table {tableCode}
+                      </div>
+                    ) : (
+                      <div>
+                        <label className="mb-1.5 block text-xs font-medium text-[#5C635C]">
+                          Table Number *
                         </label>
-                        <p className="mt-1 text-xs text-[#AAA4A0]">
-                          Ask your server for tonight&apos;s dine-in PIN to confirm your table order.
-                        </p>
                         <input
-                          id="table-pin"
                           type="text"
-                          inputMode="text"
-                          required
-                          minLength={4}
-                          maxLength={12}
-                          autoComplete="one-time-code"
+                          value={manualTableCode}
+                          onChange={(e) => setManualTableCode(e.target.value)}
+                          placeholder="e.g. 01 or T1"
+                          className="w-full rounded-xl border border-[#E5EDE3] bg-[#FFFFFF] px-3.5 py-2.5 text-sm text-[#252A25] focus:border-[#548B55] focus:outline-none focus:ring-2 focus:ring-[#548B55]/15"
+                        />
+                      </div>
+                    )}
+
+                    {settings?.require_table_pin && (
+                      <div>
+                        <label className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-[#5C635C]">
+                          <KeyRound className="h-3.5 w-3.5 text-[#548B55]" />
+                          Dine-In Verification PIN *
+                        </label>
+                        <input
+                          type="text"
                           value={tablePin}
-                          onChange={(e) => setTablePin(e.target.value)}
-                          placeholder="Enter server PIN"
-                          className="ring-accent mt-2.5 min-h-[44px] w-full rounded-lg border border-[#2D2A2E] bg-[#1C1B1D] px-3.5 font-mono text-sm tracking-widest text-[#F5F0E8] placeholder:font-sans placeholder:tracking-normal placeholder:text-[#7D7672] focus:outline-none"
+                          onChange={(e) => setTablePin(e.target.value.toUpperCase())}
+                          placeholder="Ask your server for today's PIN"
+                          maxLength={12}
+                          className="w-full rounded-xl border border-[#E5EDE3] bg-[#FFFFFF] px-3.5 py-2.5 text-sm tracking-widest text-[#252A25] focus:border-[#548B55] focus:outline-none focus:ring-2 focus:ring-[#548B55]/15"
                         />
                       </div>
                     )}
@@ -415,190 +419,404 @@ export function CheckoutPage() {
                 )}
               </section>
 
-              <section className="rounded-xl border border-[#2D2A2E] bg-[#1C1B1D] p-5 sm:p-6">
-                <h2 className="font-display text-lg font-semibold text-[#F5F0E8]">
-                  Guest Information
+              {/* Customer Details */}
+              <section className="rounded-2xl border border-[#E5EDE3] bg-[#FFFFFF] p-5 shadow-xs sm:p-6">
+                <h2 className="font-heading text-lg font-semibold text-[#252A25]">
+                  Your Details
                 </h2>
-
-                <div className="mt-4 space-y-4">
+                <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div>
-                    <label htmlFor="checkout-name" className="block text-sm font-medium text-[#F5F0E8]">
+                    <label className="mb-1.5 block text-xs font-medium text-[#5C635C]">
                       Full Name {orderType === 'takeaway' ? '*' : '(optional)'}
                     </label>
                     <input
-                      id="checkout-name"
                       type="text"
-                      required={orderType === 'takeaway'}
-                      maxLength={120}
                       value={customerName}
                       onChange={(e) => setCustomerName(e.target.value)}
-                      placeholder="e.g. Hamza Siddiqui"
-                      className="ring-accent mt-1.5 min-h-[46px] w-full rounded-lg border border-[#2D2A2E] bg-[#111112] px-3.5 text-sm text-[#F5F0E8] placeholder:text-[#7D7672] focus:outline-none"
+                      placeholder="e.g. Ayesha Khan"
+                      className="w-full rounded-xl border border-[#E5EDE3] bg-[#FFFFFF] px-3.5 py-2.5 text-sm text-[#252A25] placeholder:text-[#9AA19A] focus:border-[#548B55] focus:outline-none focus:ring-2 focus:ring-[#548B55]/15"
                     />
                   </div>
-
                   <div>
-                    <label htmlFor="checkout-phone" className="block text-sm font-medium text-[#F5F0E8]">
-                      Mobile Number {orderType === 'takeaway' ? '*' : '(optional)'}
+                    <label className="mb-1.5 block text-xs font-medium text-[#5C635C]">
+                      WhatsApp / Mobile Number {orderType === 'takeaway' ? '*' : '(optional)'}
                     </label>
                     <input
-                      id="checkout-phone"
                       type="tel"
-                      inputMode="numeric"
-                      required={orderType === 'takeaway'}
-                      maxLength={13}
                       value={customerPhone}
                       onChange={(e) => setCustomerPhone(e.target.value)}
-                      placeholder="03XXXXXXXXX"
-                      className="ring-accent mt-1.5 min-h-[46px] w-full rounded-lg border border-[#2D2A2E] bg-[#111112] px-3.5 font-mono text-sm text-[#F5F0E8] placeholder:font-sans placeholder:text-[#7D7672] tabular-nums focus:outline-none"
+                      placeholder="03001234567 or +923001234567"
+                      className="w-full rounded-xl border border-[#E5EDE3] bg-[#FFFFFF] px-3.5 py-2.5 text-sm text-[#252A25] placeholder:text-[#9AA19A] focus:border-[#548B55] focus:outline-none focus:ring-2 focus:ring-[#548B55]/15"
                     />
-                    <p className="mt-1 text-xs text-[#7D7672]">
-                      Pakistani mobile format: 11 digits starting with 03 (e.g. 03001234567).
-                    </p>
+                    {customerPhone && isValidFlexiblePkPhone(customerPhone) && (
+                      <p className="mt-1 text-[11px] text-[#548B55]">
+                        Saved as {formatPkPhoneE164(customerPhone)}
+                      </p>
+                    )}
                   </div>
-
-                  <div>
-                    <label htmlFor="checkout-notes" className="block text-sm font-medium text-[#F5F0E8]">
-                      Kitchen Instructions (optional)
-                    </label>
-                    <textarea
-                      id="checkout-notes"
-                      rows={3}
-                      maxLength={500}
-                      value={specialInstructions}
-                      onChange={(e) => setSpecialInstructions(e.target.value)}
-                      placeholder="Allergies, spice preference, extra cutlery..."
-                      className="ring-accent mt-1.5 w-full rounded-lg border border-[#2D2A2E] bg-[#111112] px-3.5 py-2.5 text-sm text-[#F5F0E8] placeholder:text-[#7D7672] focus:outline-none"
-                    />
-                  </div>
-
-                  <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-[#2D2A2E] bg-[#111112] px-4 py-3 text-xs leading-relaxed text-[#AAA4A0] transition-colors hover:border-[#3F393D]">
-                    <input
-                      type="checkbox"
-                      checked={marketingOptIn}
-                      onChange={(e) => setMarketingOptIn(e.target.checked)}
-                      className="mt-0.5 h-4 w-4 shrink-0 rounded border-[#3F393D] bg-[#1C1B1D] accent-[#7A263A]"
-                    />
-                    <span>
-                      <strong className="font-medium text-[#F5F0E8]">
-                        Optional WhatsApp Updates:
-                      </strong>{' '}
-                      Send me occasional offers, new menu announcements, and festive greetings from{' '}
-                      {restaurantName}. You can opt out anytime. Not required to place an order.
-                    </span>
-                  </label>
                 </div>
+
+                <div className="mt-4">
+                  <label className="mb-1.5 block text-xs font-medium text-[#5C635C]">
+                    Order Notes (optional)
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={specialInstructions}
+                    onChange={(e) => setSpecialInstructions(e.target.value)}
+                    placeholder="Spice preference, allergies, or pickup notes..."
+                    className="w-full rounded-xl border border-[#E5EDE3] bg-[#FFFFFF] px-3.5 py-2.5 text-sm text-[#252A25] placeholder:text-[#9AA19A] focus:border-[#548B55] focus:outline-none focus:ring-2 focus:ring-[#548B55]/15"
+                  />
+                </div>
+
+                {/* Separate, explicitly un-prechecked marketing consent */}
+                <label className="mt-4 flex cursor-pointer items-start gap-2.5 rounded-xl border border-[#E5EDE3] bg-[#F3F8F1]/60 p-3.5 text-xs leading-relaxed text-[#5C635C]">
+                  <input
+                    type="checkbox"
+                    checked={marketingOptIn}
+                    onChange={(e) => setMarketingOptIn(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 rounded border-[#BFCDBB] text-[#548B55] focus:ring-[#548B55]"
+                  />
+                  <span>
+                    {settings?.marketing_consent_label || branding.marketingConsentLabel}
+                  </span>
+                </label>
               </section>
 
-              <section className="rounded-xl border border-[#2D2A2E] bg-[#1C1B1D] p-5 sm:p-6">
-                <h2 className="font-display text-lg font-semibold text-[#F5F0E8]">
+              {/* Payment Method */}
+              <section className="rounded-2xl border border-[#E5EDE3] bg-[#FFFFFF] p-5 shadow-xs sm:p-6">
+                <h2 className="font-heading text-lg font-semibold text-[#252A25]">
                   Payment Method
                 </h2>
-                <div className="mt-3 flex items-center gap-3 rounded-lg border border-[#C58B68]/30 bg-[#111112] px-4 py-3.5">
-                  <Banknote className="h-5 w-5 text-[#C58B68]" />
-                  <div>
-                    <p className="text-sm font-semibold text-[#F5F0E8]">Cash</p>
-                    <p className="text-xs text-[#AAA4A0]">
-                      {orderType === 'dine_in'
-                        ? 'Pay your server at the table or counter.'
-                        : 'Pay upon pickup at the counter.'}
-                    </p>
-                  </div>
+                <p className="mt-1 text-xs text-[#747B74]">
+                  Online transfers are reviewed and confirmed by our team before being marked Paid.
+                </p>
+
+                <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <button
+                    type="button"
+                    onClick={() => setPaymentMethod('cash')}
+                    className={`flex flex-col items-start gap-1.5 rounded-xl border p-3.5 text-left transition ${
+                      paymentMethod === 'cash'
+                        ? 'border-[#548B55] bg-[#F3F8F1] text-[#244B32]'
+                        : 'border-[#E5EDE3] bg-[#FFFFFF] text-[#5C635C] hover:bg-[#F3F8F1]/50'
+                    }`}
+                  >
+                    <Banknote className="h-5 w-5 text-[#548B55]" />
+                    <span className="text-sm font-medium text-[#252A25]">Cash</span>
+                    <span className="text-[11px] text-[#747B74]">Pay at restaurant</span>
+                  </button>
+
+                  {onlinePaymentsEnabled && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setPaymentMethod('easypaisa')}
+                        className={`flex flex-col items-start gap-1.5 rounded-xl border p-3.5 text-left transition ${
+                          paymentMethod === 'easypaisa'
+                            ? 'border-[#548B55] bg-[#F3F8F1] text-[#244B32]'
+                            : 'border-[#E5EDE3] bg-[#FFFFFF] text-[#5C635C] hover:bg-[#F3F8F1]/50'
+                        }`}
+                      >
+                        <Smartphone className="h-5 w-5 text-[#548B55]" />
+                        <span className="text-sm font-medium text-[#252A25]">Easypaisa</span>
+                        <span className="text-[11px] text-[#747B74]">Mobile wallet transfer</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setPaymentMethod('bank_transfer')}
+                        className={`flex flex-col items-start gap-1.5 rounded-xl border p-3.5 text-left transition ${
+                          paymentMethod === 'bank_transfer'
+                            ? 'border-[#548B55] bg-[#F3F8F1] text-[#244B32]'
+                            : 'border-[#E5EDE3] bg-[#FFFFFF] text-[#5C635C] hover:bg-[#F3F8F1]/50'
+                        }`}
+                      >
+                        <Building2 className="h-5 w-5 text-[#548B55]" />
+                        <span className="text-sm font-medium text-[#252A25]">Bank Transfer</span>
+                        <span className="text-[11px] text-[#747B74]">Direct / IBAN transfer</span>
+                      </button>
+                    </>
+                  )}
                 </div>
+
+                {paymentMethod !== 'cash' && (
+                  <div className="mt-5 space-y-4 rounded-2xl border border-[#D5E6D2] bg-[#F3F8F1]/70 p-4 sm:p-5">
+                    <div className="flex items-center justify-between border-b border-[#DCE8D9] pb-3">
+                      <span className="text-xs font-medium text-[#5C635C]">Exact Total to Send</span>
+                      <span className="font-heading text-lg font-semibold tabular-nums text-[#244B32]">
+                        {formatPKR(total)}
+                      </span>
+                    </div>
+
+                    {paymentMethod === 'easypaisa' && (
+                      <div className="space-y-2 text-sm">
+                        {hasEasypaisaDetails ? (
+                          <>
+                            <div className="flex items-center justify-between gap-3 rounded-xl bg-[#FFFFFF] px-3.5 py-2.5 border border-[#E5EDE3]">
+                              <div>
+                                <p className="text-[11px] text-[#747B74]">Account Title</p>
+                                <p className="font-medium text-[#252A25]">
+                                  {settings?.easypaisa_account_title || branding.easypaisaAccountTitle || '—'}
+                                </p>
+                              </div>
+                            </div>
+                            <div className="flex items-center justify-between gap-3 rounded-xl bg-[#FFFFFF] px-3.5 py-2.5 border border-[#E5EDE3]">
+                              <div>
+                                <p className="text-[11px] text-[#747B74]">Easypaisa Number</p>
+                                <p className="font-medium tabular-nums text-[#252A25]">
+                                  {settings?.easypaisa_account_number || branding.easypaisaAccountNumber}
+                                </p>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void handleCopy(
+                                    'Easypaisa Number',
+                                    settings?.easypaisa_account_number || branding.easypaisaAccountNumber
+                                  )
+                                }
+                                className="inline-flex items-center gap-1 rounded-lg border border-[#E5EDE3] px-2.5 py-1.5 text-xs font-medium text-[#244B32] hover:bg-[#F3F8F1]"
+                              >
+                                {copiedField === 'Easypaisa Number' ? (
+                                  <Check className="h-3.5 w-3.5 text-[#548B55]" />
+                                ) : (
+                                  <Copy className="h-3.5 w-3.5" />
+                                )}
+                                Copy
+                              </button>
+                            </div>
+                          </>
+                        ) : (
+                          <p className="rounded-xl border border-[#F3DFB1] bg-[#FEF7E6] p-3 text-xs text-[#8A5A10]">
+                            Easypaisa account details have not been configured in Admin Settings yet.
+                            Please ask staff or choose Cash / Pay at Restaurant.
+                          </p>
+                        )}
+                      </div>
+                    )}
+
+                    {paymentMethod === 'bank_transfer' && (
+                      <div className="space-y-2 text-sm">
+                        {hasBankDetails ? (
+                          <>
+                            {(settings?.bank_name || branding.bankName) && (
+                              <div className="rounded-xl border border-[#E5EDE3] bg-[#FFFFFF] px-3.5 py-2.5">
+                                <p className="text-[11px] text-[#747B74]">Bank Name</p>
+                                <p className="font-medium text-[#252A25]">
+                                  {settings?.bank_name || branding.bankName}
+                                </p>
+                              </div>
+                            )}
+                            {(settings?.bank_account_title || branding.bankAccountTitle) && (
+                              <div className="rounded-xl border border-[#E5EDE3] bg-[#FFFFFF] px-3.5 py-2.5">
+                                <p className="text-[11px] text-[#747B74]">Account Title</p>
+                                <p className="font-medium text-[#252A25]">
+                                  {settings?.bank_account_title || branding.bankAccountTitle}
+                                </p>
+                              </div>
+                            )}
+                            {(settings?.bank_account_number || branding.bankAccountNumber) && (
+                              <div className="flex items-center justify-between gap-3 rounded-xl border border-[#E5EDE3] bg-[#FFFFFF] px-3.5 py-2.5">
+                                <div>
+                                  <p className="text-[11px] text-[#747B74]">Account Number</p>
+                                  <p className="font-medium tabular-nums text-[#252A25]">
+                                    {settings?.bank_account_number || branding.bankAccountNumber}
+                                  </p>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void handleCopy(
+                                      'Account Number',
+                                      settings?.bank_account_number || branding.bankAccountNumber
+                                    )
+                                  }
+                                  className="inline-flex items-center gap-1 rounded-lg border border-[#E5EDE3] px-2.5 py-1.5 text-xs font-medium text-[#244B32] hover:bg-[#F3F8F1]"
+                                >
+                                  {copiedField === 'Account Number' ? (
+                                    <Check className="h-3.5 w-3.5 text-[#548B55]" />
+                                  ) : (
+                                    <Copy className="h-3.5 w-3.5" />
+                                  )}
+                                  Copy
+                                </button>
+                              </div>
+                            )}
+                            {(settings?.bank_iban || branding.bankIban) && (
+                              <div className="flex items-center justify-between gap-3 rounded-xl border border-[#E5EDE3] bg-[#FFFFFF] px-3.5 py-2.5">
+                                <div className="min-w-0">
+                                  <p className="text-[11px] text-[#747B74]">IBAN</p>
+                                  <p className="truncate font-medium tabular-nums text-[#252A25]">
+                                    {settings?.bank_iban || branding.bankIban}
+                                  </p>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void handleCopy(
+                                      'IBAN',
+                                      settings?.bank_iban || branding.bankIban
+                                    )
+                                  }
+                                  className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[#E5EDE3] px-2.5 py-1.5 text-xs font-medium text-[#244B32] hover:bg-[#F3F8F1]"
+                                >
+                                  {copiedField === 'IBAN' ? (
+                                    <Check className="h-3.5 w-3.5 text-[#548B55]" />
+                                  ) : (
+                                    <Copy className="h-3.5 w-3.5" />
+                                  )}
+                                  Copy
+                                </button>
+                              </div>
+                            )}
+                          </>
+                        ) : (
+                          <p className="rounded-xl border border-[#F3DFB1] bg-[#FEF7E6] p-3 text-xs text-[#8A5A10]">
+                            Bank transfer details have not been configured in Admin Settings yet.
+                            Please ask staff or choose Cash / Pay at Restaurant.
+                          </p>
+                        )}
+                      </div>
+                    )}
+
+                    <p className="text-xs leading-relaxed text-[#5C635C]">
+                      {settings?.payment_instructions || branding.paymentInstructions}
+                    </p>
+
+                    <div>
+                      <label className="mb-1.5 block text-xs font-medium text-[#252A25]">
+                        Transaction / Reference ID
+                      </label>
+                      <input
+                        type="text"
+                        value={paymentReference}
+                        onChange={(e) => setPaymentReference(e.target.value)}
+                        placeholder="e.g. TXN1234567890"
+                        maxLength={120}
+                        className="w-full rounded-xl border border-[#D5E6D2] bg-[#FFFFFF] px-3.5 py-2.5 text-sm text-[#252A25] placeholder:text-[#9AA19A] focus:border-[#548B55] focus:outline-none focus:ring-2 focus:ring-[#548B55]/15"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="mb-1.5 block text-xs font-medium text-[#252A25]">
+                        Upload Payment Receipt Screenshot
+                      </label>
+                      <input
+                        ref={fileInputRef}
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        onChange={handleReceiptSelect}
+                        className="hidden"
+                      />
+                      {receiptPreview ? (
+                        <div className="relative overflow-hidden rounded-xl border border-[#D5E6D2] bg-[#FFFFFF] p-2">
+                          <img
+                            src={receiptPreview}
+                            alt="Receipt preview"
+                            className="max-h-48 w-full rounded-lg object-contain bg-[#F3F8F1]"
+                          />
+                          <button
+                            type="button"
+                            onClick={clearReceipt}
+                            className="absolute right-3 top-3 flex h-7 w-7 items-center justify-center rounded-full bg-[#252A25]/80 text-white hover:bg-[#252A25]"
+                            aria-label="Remove receipt screenshot"
+                          >
+                            <X className="h-4 w-4" />
+                          </button>
+                          <p className="mt-2 truncate px-1 text-xs text-[#5C635C]">
+                            {receiptFile?.name}
+                          </p>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => fileInputRef.current?.click()}
+                          className="flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-[#B7CBB5] bg-[#FFFFFF] px-4 py-5 text-sm font-medium text-[#244B32] transition hover:bg-[#F3F8F1]"
+                        >
+                          <Upload className="h-4 w-4 text-[#548B55]" />
+                          Choose screenshot (JPG, PNG, WebP · max 5 MB)
+                        </button>
+                      )}
+                      <p className="mt-1.5 flex items-center gap-1.5 text-[11px] text-[#747B74]">
+                        <ShieldCheck className="h-3.5 w-3.5 text-[#548B55]" />
+                        Stored privately — viewable only by authorized restaurant admins.
+                      </p>
+                    </div>
+                  </div>
+                )}
               </section>
             </div>
 
-            {/* Right Summary Column */}
+            {/* Order Summary Column */}
             <aside className="lg:col-span-5">
-              <div className="sticky top-24 rounded-xl border border-[#2D2A2E] bg-[#1C1B1D] p-5 sm:p-6">
-                <h2 className="font-display text-lg font-semibold text-[#F5F0E8]">
-                  Order Ledger
+              <div className="sticky top-24 rounded-2xl border border-[#E5EDE3] bg-[#FFFFFF] p-5 shadow-xs sm:p-6">
+                <h2 className="font-heading text-lg font-semibold text-[#252A25]">
+                  Order Summary
                 </h2>
-
-                <ul className="mt-4 divide-y divide-[#2D2A2E]">
+                <div className="mt-4 max-h-80 space-y-3 overflow-y-auto pr-1">
                   {items.map((item) => (
-                    <li key={item.cart_key} className="py-3 first:pt-0">
-                      <div className="flex items-start justify-between gap-3 text-sm">
-                        <div className="min-w-0">
-                          <p className="font-medium text-[#F5F0E8]">
-                            <span className="font-mono text-[#C58B68] tabular-nums">{item.quantity}×</span>{' '}
-                            {item.name}
+                    <div key={item.cart_key} className="flex items-start gap-3">
+                      <FoodImage
+                        src={item.image_url}
+                        alt={item.name}
+                        className="h-12 w-12 shrink-0 rounded-xl border border-[#E5EDE3]"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-medium text-[#252A25]">
+                          {item.quantity}x {item.name}
+                        </p>
+                        {item.selected_options.length > 0 && (
+                          <p className="truncate text-xs text-[#747B74]">
+                            {item.selected_options.map((o) => o.label).join(' · ')}
                           </p>
-                          {item.selected_options.length > 0 && (
-                            <p className="mt-0.5 text-xs text-[#AAA4A0]">
-                              {item.selected_options.map((o) => o.label).join(' · ')}
-                            </p>
-                          )}
-                          {item.special_instructions && (
-                            <p className="mt-0.5 text-xs italic text-[#7D7672]">
-                              “{item.special_instructions}”
-                            </p>
-                          )}
-                        </div>
-                        <span className="shrink-0 font-mono font-medium text-[#F5F0E8] tabular-nums">
-                          {formatPKR((item.unit_price + item.options_price_delta) * item.quantity)}
-                        </span>
+                        )}
                       </div>
-                    </li>
+                      <span className="shrink-0 text-sm font-medium tabular-nums text-[#252A25]">
+                        {formatPKR((item.unit_price + item.options_price_delta) * item.quantity)}
+                      </span>
+                    </div>
                   ))}
-                </ul>
+                </div>
 
-                <div className="mt-4 space-y-2 border-t border-[#2D2A2E] pt-4 text-sm">
-                  <div className="flex justify-between text-[#AAA4A0]">
+                <div className="mt-5 space-y-2 border-t border-[#E5EDE3] pt-4 text-sm">
+                  <div className="flex justify-between text-[#5C635C]">
                     <span>Subtotal</span>
-                    <span className="font-mono text-[#F5F0E8] tabular-nums">{formatPKR(subtotal)}</span>
+                    <span className="tabular-nums">{formatPKR(subtotal)}</span>
                   </div>
-                  {taxPercent > 0 && (
-                    <div className="flex justify-between text-[#AAA4A0]">
+                  {taxAmount > 0 && (
+                    <div className="flex justify-between text-[#5C635C]">
                       <span>Tax ({taxPercent}%)</span>
-                      <span className="font-mono text-[#F5F0E8] tabular-nums">{formatPKR(totals.taxAmount)}</span>
+                      <span className="tabular-nums">{formatPKR(taxAmount)}</span>
                     </div>
                   )}
-                  {servicePercent > 0 && (
-                    <div className="flex justify-between text-[#AAA4A0]">
+                  {serviceAmount > 0 && (
+                    <div className="flex justify-between text-[#5C635C]">
                       <span>Service Charge ({servicePercent}%)</span>
-                      <span className="font-mono text-[#F5F0E8] tabular-nums">{formatPKR(totals.serviceAmount)}</span>
+                      <span className="tabular-nums">{formatPKR(serviceAmount)}</span>
                     </div>
                   )}
-                  <div className="flex justify-between border-t border-[#2D2A2E] pt-3 text-base font-semibold text-[#F5F0E8]">
-                    <span className="font-display text-lg">Total Due</span>
-                    <span className="font-mono text-[#C58B68] tabular-nums">{formatPKR(totals.grandTotal)}</span>
+                  <div className="flex justify-between border-t border-[#E5EDE3] pt-3 font-heading text-base font-semibold text-[#244B32]">
+                    <span>Total Payable</span>
+                    <span className="tabular-nums">{formatPKR(total)}</span>
                   </div>
                 </div>
-
-                {TURNSTILE_SITE_KEY && (
-                  <div className="mt-4 flex justify-center rounded-lg border border-[#2D2A2E] bg-[#111112] p-3">
-                    <div ref={turnstileContainerRef} />
-                  </div>
-                )}
-
-                <div className="mt-4 flex items-start gap-2 text-xs text-[#7D7672]">
-                  <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#C58B68]" />
-                  <span>
-                    Prices, taxes, table codes, and rate limits are verified securely by the server.
-                  </span>
-                </div>
-
-                {errorMessage && (
-                  <div className="mt-4 flex items-start gap-2 rounded-lg border border-[#7A263A]/60 bg-[#7A263A]/20 p-3 text-sm text-rose-200">
-                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-                    <span>{errorMessage}</span>
-                  </div>
-                )}
 
                 <button
                   type="submit"
-                  disabled={
-                    submitting ||
-                    loadingSettings ||
-                    (orderType === 'dine_in' && !tableCode) ||
-                    (settings ? !settings.is_accepting_orders : false)
-                  }
-                  className="bg-accent mt-5 flex min-h-[50px] w-full items-center justify-center rounded-lg px-5 py-3 text-sm font-semibold text-accent-ink transition-colors disabled:cursor-not-allowed disabled:opacity-40"
+                  disabled={submitting || (settings ? !settings.is_accepting_orders : false)}
+                  className="btn-accent mt-5 flex w-full items-center justify-center gap-2 rounded-xl px-5 py-3.5 text-sm font-medium shadow-sm"
                 >
-                  {submitting
-                    ? 'Placing Order...'
-                    : `Place Order · ${formatPKR(totals.grandTotal)}`}
+                  {submitting ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      Placing Order...
+                    </>
+                  ) : paymentMethod === 'cash' ? (
+                    `Place Order · ${formatPKR(total)}`
+                  ) : (
+                    `Submit Order & Payment Proof · ${formatPKR(total)}`
+                  )}
                 </button>
               </div>
             </aside>

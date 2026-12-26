@@ -5,19 +5,27 @@ import { sanitizeImageUrl } from '../lib/validation';
 import { DEFAULT_RESTAURANT_SLUG } from '../lib/format';
 import type { RestaurantSettings } from '../types/database';
 
-export const DEFAULT_ACCENT_COLOR = '#7A263A';
+export const DEFAULT_ACCENT_COLOR = '#548B55';
 
 export const ACCENT_PRESETS: Array<{ label: string; value: string }> = [
-  { label: 'Midnight Burgundy', value: '#7A263A' },
-  { label: 'Claret Wine', value: '#8E2B42' },
-  { label: 'Muted Copper', value: '#C58B68' },
-  { label: 'Deep Plum', value: '#5B2B46' },
-  { label: 'Oxblood', value: '#6E1F2A' },
-  { label: 'Slate Pine', value: '#2F5249' },
+  { label: 'Fresh Leaf Green', value: '#548B55' },
+  { label: 'Forest Green', value: '#244B32' },
+  { label: 'Garden Herb', value: '#4A7C59' },
+  { label: 'Deep Basil', value: '#346747' },
+  { label: 'Sage Pine', value: '#5E8068' },
+  { label: 'Olive Grove', value: '#607D3B' },
 ];
 
-// Map any legacy default gold/brown value stored in DB to Midnight Luxury burgundy
-const RETIRED_THEME_DEFAULTS = new Set(['#D4A24C', '#79523D']);
+// Map any legacy default dark/gold/burgundy value stored in DB to the fresh natural green theme
+const RETIRED_THEME_DEFAULTS = new Set([
+  '#D4A24C',
+  '#79523D',
+  '#7A263A',
+  '#8E2B42',
+  '#C58B68',
+  '#6E1F2A',
+  '#5B2B46',
+]);
 
 export interface BrandingState {
   restaurantName: string;
@@ -35,11 +43,24 @@ export interface BrandingState {
   dineInEnabled: boolean;
   takeawayEnabled: boolean;
   requireTablePin: boolean;
+  googleReviewUrl: string | null;
+  easypaisaAccountTitle: string;
+  easypaisaAccountNumber: string;
+  bankName: string;
+  bankAccountTitle: string;
+  bankAccountNumber: string;
+  bankIban: string;
+  paymentInstructions: string;
+  onlinePaymentsEnabled: boolean;
+  reviewsEnabled: boolean;
+  waiterCallsEnabled: boolean;
+  marketingConsentLabel: string;
+  whatsappCloudEnabled: boolean;
 }
 
 const DEFAULT_BRANDING: BrandingState = {
   restaurantName: 'Karachi Foods',
-  tagline: 'Charcoal-fired heritage, served late into the night.',
+  tagline: 'Fresh charcoal BBQ, karahi, and traditional Pakistani cuisine.',
   logoUrl: null,
   accentColor: DEFAULT_ACCENT_COLOR,
   address: 'Karachi, Pakistan',
@@ -53,6 +74,21 @@ const DEFAULT_BRANDING: BrandingState = {
   dineInEnabled: true,
   takeawayEnabled: true,
   requireTablePin: false,
+  googleReviewUrl: null,
+  easypaisaAccountTitle: '',
+  easypaisaAccountNumber: '',
+  bankName: '',
+  bankAccountTitle: '',
+  bankAccountNumber: '',
+  bankIban: '',
+  paymentInstructions:
+    'After completing your transfer, enter the transaction/reference ID and upload a receipt screenshot. Our team will verify and confirm your payment shortly.',
+  onlinePaymentsEnabled: true,
+  reviewsEnabled: true,
+  waiterCallsEnabled: true,
+  marketingConsentLabel:
+    'Yes, I agree to receive occasional offers, new menu updates, and greetings on WhatsApp. You can opt out anytime.',
+  whatsappCloudEnabled: false,
 };
 
 interface BrandingContextValue {
@@ -77,15 +113,16 @@ export function normalizeHexColor(value: string | null | undefined): string {
 
 function hexToRgb(hex: string): { r: number; g: number; b: number } {
   const clean = hex.replace('#', '');
-  const r = parseInt(clean.slice(0, 2), 16);
-  const g = parseInt(clean.slice(2, 4), 16);
-  const b = parseInt(clean.slice(4, 6), 16);
-  return { r, g, b };
+  return {
+    r: parseInt(clean.slice(0, 2), 16),
+    g: parseInt(clean.slice(2, 4), 16),
+    b: parseInt(clean.slice(4, 6), 16),
+  };
 }
 
-function lightenHex(hex: string, amount = 0.14): string {
+function darkenHex(hex: string, amount = 0.14): string {
   const { r, g, b } = hexToRgb(hex);
-  const mix = (c: number) => Math.min(255, Math.round(c + (255 - c) * amount));
+  const mix = (c: number) => Math.max(0, Math.round(c * (1 - amount)));
   const toHex = (c: number) => c.toString(16).padStart(2, '0');
   return `#${toHex(mix(r))}${toHex(mix(g))}${toHex(mix(b))}`.toUpperCase();
 }
@@ -93,7 +130,22 @@ function lightenHex(hex: string, amount = 0.14): string {
 function contrastInk(hex: string): string {
   const { r, g, b } = hexToRgb(hex);
   const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-  return luminance > 0.56 ? '#111112' : '#F5F0E8';
+  return luminance > 0.62 ? '#252A25' : '#FFFFFF';
+}
+
+function sanitizeSafeExternalUrl(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.toString();
+    }
+    return null;
+  } catch {
+    return null;
+  }
 }
 
 function settingsToBranding(s: RestaurantSettings): BrandingState {
@@ -116,6 +168,20 @@ function settingsToBranding(s: RestaurantSettings): BrandingState {
     dineInEnabled: s.dine_in_enabled !== false,
     takeawayEnabled: s.takeaway_enabled !== false,
     requireTablePin: Boolean(s.require_table_pin),
+    googleReviewUrl: sanitizeSafeExternalUrl(s.google_review_url),
+    easypaisaAccountTitle: (s.easypaisa_account_title || '').trim(),
+    easypaisaAccountNumber: (s.easypaisa_account_number || '').trim(),
+    bankName: (s.bank_name || '').trim(),
+    bankAccountTitle: (s.bank_account_title || '').trim(),
+    bankAccountNumber: (s.bank_account_number || '').trim(),
+    bankIban: (s.bank_iban || '').trim(),
+    paymentInstructions: (s.payment_instructions || '').trim() || DEFAULT_BRANDING.paymentInstructions,
+    onlinePaymentsEnabled: s.online_payments_enabled !== false,
+    reviewsEnabled: s.reviews_enabled !== false,
+    waiterCallsEnabled: s.waiter_calls_enabled !== false,
+    marketingConsentLabel:
+      (s.marketing_consent_label || '').trim() || DEFAULT_BRANDING.marketingConsentLabel,
+    whatsappCloudEnabled: Boolean(s.whatsapp_cloud_enabled),
   };
 }
 
@@ -124,7 +190,8 @@ function applyDocumentBranding(b: BrandingState) {
   const accent = normalizeHexColor(b.accentColor);
   const { r, g, b: blue } = hexToRgb(accent);
   root.style.setProperty('--accent', accent);
-  root.style.setProperty('--accent-hover', lightenHex(accent, 0.12));
+  root.style.setProperty('--accent-hover', darkenHex(accent, 0.14));
+  root.style.setProperty('--accent-dark', '#244B32');
   root.style.setProperty('--accent-rgb', `${r}, ${g}, ${blue}`);
   root.style.setProperty('--accent-ink', contrastInk(accent));
 

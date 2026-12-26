@@ -1,9 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
   ChefHat,
-  ChevronDown,
-  ChevronUp,
   Clock,
   History,
   RefreshCw,
@@ -14,7 +12,7 @@ import {
 } from 'lucide-react';
 import { StaffLayout } from '../../components/staff/StaffLayout';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
-import { TableRowsSkeleton } from '../../components/ui/LoadingSkeleton';
+import { CardListSkeleton } from '../../components/ui/LoadingSkeleton';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import {
@@ -22,13 +20,14 @@ import {
   fetchStaffOrders,
   subscribeToRestaurantOrders,
 } from '../../services/staffService';
-import { getReadableError } from '../../services/supabase';
 import { playNewOrderChime } from '../../lib/audio';
 import {
   formatOrderDateTime,
   formatOrderTime,
   formatPKR,
   ORDER_STATUS_META,
+  PAYMENT_METHOD_LABELS,
+  PAYMENT_STATUS_META,
 } from '../../lib/format';
 import type { OrderStatus, StaffOrder } from '../../types/database';
 
@@ -37,13 +36,11 @@ type KdsColumnKey = 'new' | 'preparing' | 'ready';
 function formatElapsed(isoString: string, nowMs: number): { label: string; urgent: boolean } {
   const start = new Date(isoString).getTime();
   if (Number.isNaN(start)) return { label: '—', urgent: false };
-  const totalSec = Math.max(0, Math.floor((nowMs - start) / 1000));
-  const mins = Math.floor(totalSec / 60);
+  const mins = Math.max(0, Math.floor((nowMs - start) / 60000));
   if (mins < 1) return { label: 'Just now', urgent: false };
   if (mins < 60) return { label: `${mins}m`, urgent: mins >= 20 };
   const hrs = Math.floor(mins / 60);
-  const rem = mins % 60;
-  return { label: `${hrs}h ${rem}m`, urgent: true };
+  return { label: `${hrs}h ${mins % 60}m`, urgent: true };
 }
 
 export function OrdersPage() {
@@ -58,16 +55,13 @@ export function OrdersPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
-  const [expandedId, setExpandedId] = useState<string | null>(null);
   const [cancelTarget, setCancelTarget] = useState<StaffOrder | null>(null);
   const [muted, setMuted] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   const mutedRef = useRef(muted);
   mutedRef.current = muted;
-  const inFlightSetRef = useRef<Set<string>>(new Set());
 
-  // Tick elapsed timers every 15s
   useEffect(() => {
     const timer = window.setInterval(() => setNowMs(Date.now()), 15000);
     return () => window.clearInterval(timer);
@@ -82,9 +76,9 @@ export function OrdersPage() {
         const list = await fetchStaffOrders(profile.restaurant_id, 'all', 250);
         setOrders(list);
       } catch (err) {
-        setError(getReadableError(err, 'Unable to load orders.'));
+        setError(err instanceof Error ? err.message : 'Unable to load orders.');
       } finally {
-        setLoading(false);
+        if (!silent) setLoading(false);
       }
     },
     [profile?.restaurant_id]
@@ -103,14 +97,11 @@ export function OrdersPage() {
         showToast(`New order received: ${newOrder.order_number || ''}`, 'info');
         void loadOrders(true);
       },
-      () => {
-        void loadOrders(true);
-      }
+      () => void loadOrders(true)
     );
   }, [profile?.restaurant_id, loadOrders, showToast]);
 
   const columns = useMemo(() => {
-    // FIFO ordering so oldest tickets remain at the top of the pass
     const asc = (a: StaffOrder, b: StaffOrder) =>
       new Date(a.created_at).getTime() - new Date(b.created_at).getTime();
 
@@ -126,195 +117,152 @@ export function OrdersPage() {
   const historyOrders = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return orders.filter((o) => {
-      if (historyFilter === 'all') {
-        if (o.status !== 'completed' && o.status !== 'cancelled') return false;
-      } else if (o.status !== historyFilter) {
-        return false;
-      }
-      if (!q) return true;
-      return (
+      const matchesStatus =
+        historyFilter === 'all' ? true : o.status === historyFilter;
+      const matchesSearch =
+        !q ||
         o.order_number.toLowerCase().includes(q) ||
         o.customer_name.toLowerCase().includes(q) ||
-        (o.customer_phone || '').includes(q) ||
-        (o.table_code_snapshot || '').toLowerCase().includes(q)
-      );
+        (o.table_code_snapshot || '').toLowerCase().includes(q);
+      return matchesStatus && matchesSearch;
     });
   }, [orders, historyFilter, searchQuery]);
 
-  const handleStatusChange = async (order: StaffOrder, nextStatus: OrderStatus) => {
-    if (inFlightSetRef.current.has(order.id)) return;
-    inFlightSetRef.current.add(order.id);
+  const handleTransition = async (order: StaffOrder, nextStatus: OrderStatus) => {
     setUpdatingId(order.id);
     try {
       await changeOrderStatus(order.id, order.tracking_code, nextStatus);
-      showToast(`Order ${order.order_number} → ${ORDER_STATUS_META[nextStatus].label}`);
+      showToast(`${order.order_number} moved to ${ORDER_STATUS_META[nextStatus].label}`, 'success');
       await loadOrders(true);
     } catch (err) {
-      showToast(getReadableError(err, 'Failed to update order status.'), 'error');
+      showToast(err instanceof Error ? err.message : 'Unable to update order status.', 'error');
     } finally {
-      inFlightSetRef.current.delete(order.id);
       setUpdatingId(null);
       setCancelTarget(null);
     }
   };
 
-  const renderTicketCard = (order: StaffOrder) => {
+  const renderTicket = (order: StaffOrder, column: KdsColumnKey) => {
     const elapsed = formatElapsed(order.created_at, nowMs);
-    const meta = ORDER_STATUS_META[order.status];
-    const isBusy = updatingId === order.id;
+    const payStatus = order.payment_status || 'unpaid';
+    const payMeta = PAYMENT_STATUS_META[payStatus];
+    const busy = updatingId === order.id;
 
     return (
       <article
         key={order.id}
-        className="flex flex-col rounded-xl border border-[#2D2A2E] bg-[#1C1B1D] transition-colors hover:border-[#3F393D]"
+        className="flex flex-col rounded-2xl border border-[#E5EDE3] bg-[#FFFFFF] p-4 shadow-xs"
       >
-        {/* Ticket Header */}
-        <div className="flex items-start justify-between gap-3 border-b border-[#2D2A2E] px-4 py-3.5">
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2.5">
-              <span className="font-mono text-xl font-bold tracking-tight text-copper tabular-nums">
-                {order.order_number}
-              </span>
-              <span className={`text-[11px] font-semibold uppercase tracking-wider ${meta.textClass}`}>
-                {order.status === 'confirmed' ? 'Accepted' : meta.label}
-              </span>
-            </div>
-            <p className="mt-1 text-xs font-medium text-[#AAA4A0]">
+        <div className="flex items-start justify-between gap-2 border-b border-[#EEF3EC] pb-3">
+          <div>
+            <p className="font-heading text-lg font-semibold tabular-nums text-[#244B32]">
+              {order.order_number}
+            </p>
+            <p className="text-xs font-medium text-[#5C635C]">
               {order.order_type === 'dine_in'
-                ? `Dine In · Table ${order.table_code_snapshot || '—'}`
-                : 'Takeaway'}
-              {' · '}
-              <span className="text-[#F5F0E8]">{order.customer_name}</span>
+                ? `Dine-In · Table ${order.table_code_snapshot || '—'}`
+                : 'Takeaway'}{' '}
+              · {order.customer_name}
             </p>
           </div>
+          <span
+            className={`inline-flex shrink-0 items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-medium tabular-nums ${
+              elapsed.urgent
+                ? 'border-[#F3CACA] bg-[#FDF1F1] text-[#9F2B2B]'
+                : 'border-[#E5EDE3] bg-[#F3F8F1] text-[#5C635C]'
+            }`}
+          >
+            <Clock className="h-3 w-3" />
+            {elapsed.label}
+          </span>
+        </div>
 
-          <div className="shrink-0 text-right">
-            <p
-              className={`inline-flex items-center gap-1 font-mono text-xs font-semibold tabular-nums ${
-                elapsed.urgent ? 'text-rose-400' : 'text-[#F5F0E8]'
-              }`}
-            >
-              <Clock className={`h-3.5 w-3.5 ${elapsed.urgent ? 'text-rose-400' : 'text-copper'}`} />
-              {elapsed.label}
-            </p>
-            <p className="mt-0.5 font-mono text-[11px] text-[#7D7672] tabular-nums">
-              {formatOrderTime(order.created_at)}
-            </p>
+        {/* Items */}
+        <ul className="my-3 space-y-2 text-sm">
+          {(order.order_items || []).map((item) => (
+            <li key={item.id} className="leading-snug">
+              <p className="text-[#252A25]">
+                <span className="mr-1.5 inline-flex min-w-[22px] justify-center rounded-md bg-[#F3F8F1] px-1 text-xs font-semibold tabular-nums text-[#244B32]">
+                  {item.quantity}x
+                </span>
+                <span className="font-medium">{item.item_name_snapshot}</span>
+              </p>
+              {item.selected_options_json && item.selected_options_json.length > 0 && (
+                <p className="ml-7 text-xs text-[#747B74]">
+                  {item.selected_options_json.map((o) => o.label).join(' · ')}
+                </p>
+              )}
+              {item.special_instructions && (
+                <p className="ml-7 text-xs italic text-[#8A5A10]">
+                  Note: {item.special_instructions}
+                </p>
+              )}
+            </li>
+          ))}
+        </ul>
+
+        {order.special_instructions && (
+          <div className="mb-3 rounded-xl border border-[#F3DFB1] bg-[#FEF7E6] px-3 py-2 text-xs text-[#8A5A10]">
+            {order.special_instructions}
           </div>
+        )}
+
+        {/* Payment Tag */}
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#EEF3EC] pt-2.5 text-[11px]">
+          <span className="text-[#747B74]">
+            {PAYMENT_METHOD_LABELS[order.payment_method] || order.payment_method} ·{' '}
+            <strong className="text-[#252A25] tabular-nums">{formatPKR(order.total_amount)}</strong>
+          </span>
+          <span
+            className={`rounded-md border px-2 py-0.5 font-medium ${payMeta.bgClass} ${payMeta.borderClass} ${payMeta.textClass}`}
+          >
+            {payMeta.label}
+          </span>
         </div>
 
-        {/* Ticket Items */}
-        <div className="flex-1 space-y-3 px-4 py-4">
-          <ul className="space-y-2.5">
-            {(order.order_items || []).map((item) => (
-              <li key={item.id} className="text-sm">
-                <div className="flex items-baseline gap-2.5">
-                  <span className="inline-flex h-6 min-w-6 shrink-0 items-center justify-center rounded-md border border-copper-soft bg-copper-soft px-1.5 font-mono text-xs font-bold text-copper tabular-nums">
-                    {item.quantity}×
-                  </span>
-                  <span className="text-[15px] font-semibold leading-snug text-[#F5F0E8]">
-                    {item.item_name_snapshot}
-                  </span>
-                </div>
-                {(item.selected_options_json || []).length > 0 && (
-                  <p className="ml-8.5 mt-0.5 text-xs text-[#AAA4A0]">
-                    {item.selected_options_json.map((o) => o.label).join(' · ')}
-                  </p>
-                )}
-                {item.special_instructions && (
-                  <p className="ml-8.5 mt-1.5 rounded-lg border border-copper-soft bg-copper-soft px-2.5 py-1.5 text-xs font-medium text-[#F5F0E8]">
-                    <span className="text-copper">Note:</span> {item.special_instructions}
-                  </p>
-                )}
-              </li>
-            ))}
-          </ul>
-
-          {order.special_instructions && (
-            <div className="rounded-lg border border-copper-soft bg-copper-soft px-3 py-2 text-xs text-[#F5F0E8]">
-              <span className="font-semibold text-copper">Order note:</span>{' '}
-              {order.special_instructions}
-            </div>
-          )}
-        </div>
-
-        {/* Ticket Footer Actions */}
-        <div className="flex items-center gap-2 border-t border-[#2D2A2E] px-4 py-3">
-          {order.status === 'pending' && (
-            <>
-              <button
-                type="button"
-                disabled={isBusy}
-                onClick={() => void handleStatusChange(order, 'confirmed')}
-                className="min-h-[42px] flex-1 rounded-xl bg-accent px-3 text-xs font-semibold tracking-wide text-accent-ink transition-colors disabled:opacity-50 whitespace-nowrap"
-              >
-                {isBusy ? 'Accepting...' : 'Accept Order'}
-              </button>
-              <button
-                type="button"
-                disabled={isBusy}
-                onClick={() => setCancelTarget(order)}
-                aria-label={`Cancel order ${order.order_number}`}
-                className="flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-xl border border-[#3F393D] bg-[#161517] text-[#AAA4A0] transition-colors hover:border-rose-500/40 hover:bg-rose-500/10 hover:text-rose-300"
-              >
-                <XCircle className="h-4 w-4" />
-              </button>
-            </>
-          )}
-
-          {order.status === 'confirmed' && (
-            <>
-              <button
-                type="button"
-                disabled={isBusy}
-                onClick={() => void handleStatusChange(order, 'preparing')}
-                className="min-h-[42px] flex-1 rounded-xl bg-copper px-3 text-xs font-bold tracking-wide text-[#111112] transition-opacity hover:opacity-90 disabled:opacity-50 whitespace-nowrap"
-              >
-                {isBusy ? 'Updating...' : 'Start Preparing'}
-              </button>
-              <button
-                type="button"
-                disabled={isBusy}
-                onClick={() => setCancelTarget(order)}
-                aria-label={`Cancel order ${order.order_number}`}
-                className="flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-xl border border-[#3F393D] bg-[#161517] text-[#AAA4A0] transition-colors hover:border-rose-500/40 hover:bg-rose-500/10 hover:text-rose-300"
-              >
-                <XCircle className="h-4 w-4" />
-              </button>
-            </>
-          )}
-
-          {order.status === 'preparing' && (
-            <>
-              <button
-                type="button"
-                disabled={isBusy}
-                onClick={() => void handleStatusChange(order, 'ready')}
-                className="min-h-[42px] flex-1 rounded-xl bg-emerald-600 px-3 text-xs font-bold tracking-wide text-[#F5F0E8] transition-colors hover:bg-emerald-500 disabled:opacity-50 whitespace-nowrap"
-              >
-                {isBusy ? 'Updating...' : 'Mark Ready'}
-              </button>
-              <button
-                type="button"
-                disabled={isBusy}
-                onClick={() => setCancelTarget(order)}
-                aria-label={`Cancel order ${order.order_number}`}
-                className="flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-xl border border-[#3F393D] bg-[#161517] text-[#AAA4A0] transition-colors hover:border-rose-500/40 hover:bg-rose-500/10 hover:text-rose-300"
-              >
-                <XCircle className="h-4 w-4" />
-              </button>
-            </>
-          )}
-
-          {order.status === 'ready' && (
+        {/* Actions */}
+        <div className="flex items-center gap-2">
+          {column === 'new' && (
             <button
               type="button"
-              disabled={isBusy}
-              onClick={() => void handleStatusChange(order, 'completed')}
-              className="inline-flex min-h-[42px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-accent px-3 text-xs font-semibold tracking-wide text-accent-ink transition-colors disabled:opacity-50 whitespace-nowrap"
+              disabled={busy}
+              onClick={() => void handleTransition(order, 'preparing')}
+              className="btn-accent flex-1 rounded-xl px-3 py-2 text-xs font-medium"
+            >
+              Start Preparing
+            </button>
+          )}
+          {column === 'preparing' && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void handleTransition(order, 'ready')}
+              className="btn-accent flex-1 rounded-xl px-3 py-2 text-xs font-medium"
+            >
+              Mark Ready
+            </button>
+          )}
+          {column === 'ready' && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void handleTransition(order, 'completed')}
+              className="btn-accent inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium"
             >
               <CheckCircle2 className="h-3.5 w-3.5" />
-              {isBusy ? 'Completing...' : 'Completed / Served'}
+              Complete Order
+            </button>
+          )}
+          {column !== 'ready' && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => setCancelTarget(order)}
+              className="rounded-xl border border-[#F3CACA] bg-[#FDF1F1] p-2 text-[#9F2B2B] hover:bg-[#FCE3E3] disabled:opacity-50"
+              title="Cancel order"
+              aria-label={`Cancel ${order.order_number}`}
+            >
+              <XCircle className="h-4 w-4" />
             </button>
           )}
         </div>
@@ -322,301 +270,259 @@ export function OrdersPage() {
     );
   };
 
-  const renderColumn = (
-    key: KdsColumnKey,
-    title: string,
-    topRuleClass: string,
-    titleClass: string,
-    items: StaffOrder[],
-    emptyHint: string
-  ) => (
-    <section
-      className={`flex min-h-[440px] flex-col overflow-hidden rounded-2xl border border-[#2D2A2E] border-t-2 bg-[#161517] ${topRuleClass} ${
-        mobileCol === key ? 'flex' : 'hidden lg:flex'
-      }`}
-    >
-      <div className="flex items-center justify-between border-b border-[#2D2A2E] px-4 py-3.5">
-        <h2 className={`font-display text-base font-semibold ${titleClass}`}>
-          {title}
-        </h2>
-        <span className="rounded-md border border-[#2D2A2E] bg-[#1C1B1D] px-2.5 py-0.5 font-mono text-xs font-semibold text-[#F5F0E8] tabular-nums">
-          {items.length}
-        </span>
-      </div>
-
-      <div className="kds-scroll flex-1 space-y-3 overflow-y-auto p-3.5">
-        {items.length === 0 ? (
-          <div className="flex h-44 items-center justify-center rounded-xl border border-dashed border-[#2D2A2E] px-4 text-center">
-            <p className="text-xs text-[#7D7672]">{emptyHint}</p>
-          </div>
-        ) : (
-          items.map(renderTicketCard)
-        )}
-      </div>
-    </section>
-  );
-
   return (
     <StaffLayout
       title="Kitchen Display"
-      subtitle="Live three-column pass board with real-time order synchronization"
-      fullWidth
+      subtitle="Live three-column order queue for preparation and pickup"
       actions={
-        <>
-          <div className="inline-flex rounded-xl border border-[#2D2A2E] bg-[#1C1B1D] p-0.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex rounded-xl border border-[#E5EDE3] bg-[#F3F8F1] p-0.5">
             <button
               type="button"
               onClick={() => setViewMode('kitchen')}
-              className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-lg px-3.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
                 viewMode === 'kitchen'
-                  ? 'bg-accent text-accent-ink'
-                  : 'text-[#AAA4A0] hover:text-[#F5F0E8]'
+                  ? 'bg-[#FFFFFF] text-[#244B32] shadow-xs'
+                  : 'text-[#5C635C]'
               }`}
             >
               <ChefHat className="h-3.5 w-3.5" />
-              Live Pass
+              Live KDS
             </button>
             <button
               type="button"
               onClick={() => setViewMode('history')}
-              className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-lg px-3.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
                 viewMode === 'history'
-                  ? 'bg-accent text-accent-ink'
-                  : 'text-[#AAA4A0] hover:text-[#F5F0E8]'
+                  ? 'bg-[#FFFFFF] text-[#244B32] shadow-xs'
+                  : 'text-[#5C635C]'
               }`}
             >
               <History className="h-3.5 w-3.5" />
               History
             </button>
           </div>
-
           <button
             type="button"
             onClick={() => setMuted((m) => !m)}
-            aria-label={muted ? 'Unmute new order alerts' : 'Mute new order alerts'}
-            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[#2D2A2E] bg-[#1C1B1D] px-3 py-2 text-xs font-medium text-[#F5F0E8] transition-colors hover:border-[#3F393D] hover:bg-[#242225] whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[#E5EDE3] bg-[#FFFFFF] px-3 py-2 text-xs font-medium text-[#5C635C] hover:bg-[#F3F8F1]"
+            title={muted ? 'Unmute order chime' : 'Mute order chime'}
           >
-            {muted ? (
-              <VolumeX className="h-4 w-4 text-[#7D7672]" />
-            ) : (
-              <Volume2 className="h-4 w-4 text-copper" />
-            )}
-            <span className="hidden sm:inline">{muted ? 'Muted' : 'Chime On'}</span>
+            {muted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5 text-[#548B55]" />}
           </button>
-
           <button
             type="button"
             onClick={() => void loadOrders(false)}
-            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[#2D2A2E] bg-[#1C1B1D] px-3 py-2 text-xs font-medium text-[#F5F0E8] transition-colors hover:border-[#3F393D] hover:bg-[#242225] whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[#E5EDE3] bg-[#FFFFFF] px-3 py-2 text-xs font-medium text-[#252A25] hover:bg-[#F3F8F1]"
           >
-            <RefreshCw className="h-3.5 w-3.5 text-copper" />
-            <span className="hidden sm:inline">Refresh</span>
+            <RefreshCw className="h-3.5 w-3.5 text-[#548B55]" />
+            Refresh
           </button>
-        </>
+        </div>
       }
     >
       {error && (
-        <div className="mb-5 rounded-xl border border-rose-500/35 bg-rose-500/10 px-4 py-3 text-sm text-rose-200">
+        <div className="mb-5 rounded-2xl border border-[#F3CACA] bg-[#FDF1F1] p-4 text-sm text-[#9F2B2B]">
           {error}
         </div>
       )}
 
       {loading ? (
-        <TableRowsSkeleton rows={6} />
+        <CardListSkeleton rows={4} />
       ) : viewMode === 'kitchen' ? (
         <>
-          {/* Mobile Horizontal Column Tabs */}
+          {/* Mobile Column Switcher */}
           <div className="mb-4 grid grid-cols-3 gap-2 lg:hidden">
             {(
               [
-                { key: 'new', label: 'New', count: columns.new.length },
-                { key: 'preparing', label: 'Preparing', count: columns.preparing.length },
-                { key: 'ready', label: 'Ready', count: columns.ready.length },
-              ] as const
-            ).map((tab) => (
+                { key: 'new', label: `New (${columns.new.length})` },
+                { key: 'preparing', label: `Preparing (${columns.preparing.length})` },
+                { key: 'ready', label: `Ready (${columns.ready.length})` },
+              ] as Array<{ key: KdsColumnKey; label: string }>
+            ).map((c) => (
               <button
-                key={tab.key}
+                key={c.key}
                 type="button"
-                onClick={() => setMobileCol(tab.key)}
-                className={`flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border text-xs font-semibold transition-colors ${
-                  mobileCol === tab.key
-                    ? 'border-accent bg-accent text-accent-ink'
-                    : 'border-[#2D2A2E] bg-[#1C1B1D] text-[#AAA4A0]'
+                onClick={() => setMobileCol(c.key)}
+                className={`rounded-xl py-2 text-xs font-medium ${
+                  mobileCol === c.key
+                    ? 'bg-[#244B32] text-white'
+                    : 'border border-[#E5EDE3] bg-[#FFFFFF] text-[#5C635C]'
                 }`}
               >
-                <span>{tab.label}</span>
-                <span className="font-mono tabular-nums">({tab.count})</span>
+                {c.label}
               </button>
             ))}
           </div>
 
-          {/* 3-Column Full-Width Kitchen Pass Board */}
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-            {renderColumn(
-              'new',
-              'New Orders',
-              'border-t-[#C58B68]',
-              'text-copper',
-              columns.new,
-              'Waiting for incoming orders'
-            )}
-            {renderColumn(
-              'preparing',
-              'Preparing',
-              'border-t-[#7A263A]',
-              'text-[#F5F0E8]',
-              columns.preparing,
-              'No dishes currently in prep'
-            )}
-            {renderColumn(
-              'ready',
-              'Ready to Serve',
-              'border-t-emerald-400',
-              'text-emerald-300',
-              columns.ready,
-              'No orders waiting for pickup'
-            )}
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
+            {/* Column 1: NEW ORDERS */}
+            <section
+              className={`rounded-2xl border border-[#E5EDE3] bg-[#F3F8F1]/60 p-4 ${
+                mobileCol !== 'new' ? 'hidden lg:block' : ''
+              }`}
+            >
+              <div className="mb-4 flex items-center justify-between">
+                <h2 className="font-heading text-sm font-semibold uppercase tracking-wider text-[#252A25]">
+                  New Orders
+                </h2>
+                <span className="rounded-md bg-[#FEF7E6] px-2 py-0.5 text-xs font-semibold tabular-nums text-[#8A5A10]">
+                  {columns.new.length}
+                </span>
+              </div>
+              <div className="space-y-3">
+                {columns.new.length === 0 ? (
+                  <p className="rounded-xl border border-dashed border-[#D5E6D2] py-10 text-center text-xs text-[#747B74]">
+                    No new orders waiting.
+                  </p>
+                ) : (
+                  columns.new.map((o) => renderTicket(o, 'new'))
+                )}
+              </div>
+            </section>
+
+            {/* Column 2: PREPARING */}
+            <section
+              className={`rounded-2xl border border-[#E5EDE3] bg-[#F3F8F1]/60 p-4 ${
+                mobileCol !== 'preparing' ? 'hidden lg:block' : ''
+              }`}
+            >
+              <div className="mb-4 flex items-center justify-between">
+                <h2 className="font-heading text-sm font-semibold uppercase tracking-wider text-[#252A25]">
+                  Preparing
+                </h2>
+                <span className="rounded-md bg-[#EEF6F9] px-2 py-0.5 text-xs font-semibold tabular-nums text-[#1F5368]">
+                  {columns.preparing.length}
+                </span>
+              </div>
+              <div className="space-y-3">
+                {columns.preparing.length === 0 ? (
+                  <p className="rounded-xl border border-dashed border-[#D5E6D2] py-10 text-center text-xs text-[#747B74]">
+                    Nothing currently cooking.
+                  </p>
+                ) : (
+                  columns.preparing.map((o) => renderTicket(o, 'preparing'))
+                )}
+              </div>
+            </section>
+
+            {/* Column 3: READY */}
+            <section
+              className={`rounded-2xl border border-[#E5EDE3] bg-[#F3F8F1]/60 p-4 ${
+                mobileCol !== 'ready' ? 'hidden lg:block' : ''
+              }`}
+            >
+              <div className="mb-4 flex items-center justify-between">
+                <h2 className="font-heading text-sm font-semibold uppercase tracking-wider text-[#252A25]">
+                  Ready for Serve / Pickup
+                </h2>
+                <span className="rounded-md bg-[#E6F4E7] px-2 py-0.5 text-xs font-semibold tabular-nums text-[#244B32]">
+                  {columns.ready.length}
+                </span>
+              </div>
+              <div className="space-y-3">
+                {columns.ready.length === 0 ? (
+                  <p className="rounded-xl border border-dashed border-[#D5E6D2] py-10 text-center text-xs text-[#747B74]">
+                    No orders ready right now.
+                  </p>
+                ) : (
+                  columns.ready.map((o) => renderTicket(o, 'ready'))
+                )}
+              </div>
+            </section>
           </div>
         </>
       ) : (
         <div className="space-y-4">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="relative w-full sm:max-w-sm">
-              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#7D7672]" />
+            <div className="relative w-full max-w-sm">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#747B74]" />
               <input
-                type="search"
+                type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search DF-1001, name, phone, table..."
-                className="ring-accent min-h-[42px] w-full rounded-xl border border-[#2D2A2E] bg-[#1C1B1D] pl-10 pr-4 text-sm text-[#F5F0E8] placeholder:text-[#7D7672] focus:outline-none"
+                placeholder="Search order number, guest, table..."
+                className="w-full rounded-xl border border-[#E5EDE3] bg-[#FFFFFF] py-2 pl-9 pr-3 text-sm text-[#252A25] focus:border-[#548B55] focus:outline-none"
               />
             </div>
-
-            <div className="flex items-center gap-1.5">
-              {(
-                [
-                  { value: 'all', label: 'All History' },
-                  { value: 'completed', label: 'Completed' },
-                  { value: 'cancelled', label: 'Cancelled' },
-                ] as const
-              ).map((f) => (
+            <div className="flex items-center gap-2">
+              {(['all', 'completed', 'cancelled'] as const).map((key) => (
                 <button
-                  key={f.value}
+                  key={key}
                   type="button"
-                  onClick={() => setHistoryFilter(f.value)}
-                  className={`min-h-[38px] rounded-xl border px-3.5 text-xs font-semibold transition-colors whitespace-nowrap ${
-                    historyFilter === f.value
-                      ? 'border-accent bg-accent text-accent-ink'
-                      : 'border-[#2D2A2E] bg-[#1C1B1D] text-[#AAA4A0] hover:text-[#F5F0E8]'
+                  onClick={() => setHistoryFilter(key)}
+                  className={`rounded-xl px-3 py-1.5 text-xs font-medium capitalize ${
+                    historyFilter === key
+                      ? 'bg-[#244B32] text-white'
+                      : 'border border-[#E5EDE3] bg-[#FFFFFF] text-[#5C635C]'
                   }`}
                 >
-                  {f.label}
+                  {key}
                 </button>
               ))}
             </div>
           </div>
 
-          {historyOrders.length === 0 ? (
-            <div className="rounded-2xl border border-[#2D2A2E] bg-[#1C1B1D] px-6 py-12 text-center">
-              <p className="font-display text-lg font-medium text-[#F5F0E8]">
-                No historical orders found
-              </p>
-              <p className="mt-1 text-sm text-[#7D7672]">
-                Completed and cancelled orders are safely archived here.
-              </p>
-            </div>
-          ) : (
-            <div className="space-y-3">
-              {historyOrders.map((order) => {
-                const isExpanded = expandedId === order.id;
-                const meta = ORDER_STATUS_META[order.status];
-                return (
-                  <article
-                    key={order.id}
-                    className="overflow-hidden rounded-2xl border border-[#2D2A2E] bg-[#1C1B1D]"
-                  >
-                    <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-2.5">
-                          <span className="font-mono text-base font-bold text-copper tabular-nums">
-                            {order.order_number}
-                          </span>
-                          <span className={`text-xs font-semibold ${meta.textClass}`}>
+          <div className="overflow-hidden rounded-2xl border border-[#E5EDE3] bg-[#FFFFFF] shadow-xs">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead className="border-b border-[#E5EDE3] bg-[#F3F8F1]/60 text-xs font-medium uppercase tracking-wider text-[#747B74]">
+                  <tr>
+                    <th className="px-4 py-3">Order</th>
+                    <th className="px-4 py-3">Customer</th>
+                    <th className="px-4 py-3">Type</th>
+                    <th className="px-4 py-3">Time</th>
+                    <th className="px-4 py-3">Status</th>
+                    <th className="px-4 py-3 text-right">Total</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#EEF3EC]">
+                  {historyOrders.map((order) => {
+                    const meta = ORDER_STATUS_META[order.status];
+                    return (
+                      <tr key={order.id} className="hover:bg-[#FAFDF9]">
+                        <td className="px-4 py-3 font-medium tabular-nums text-[#244B32]">
+                          {order.order_number}
+                        </td>
+                        <td className="px-4 py-3 text-[#252A25]">{order.customer_name}</td>
+                        <td className="px-4 py-3 text-xs text-[#5C635C]">
+                          {order.order_type === 'dine_in'
+                            ? `Table ${order.table_code_snapshot || '—'}`
+                            : 'Takeaway'}
+                        </td>
+                        <td className="px-4 py-3 text-xs text-[#747B74]">
+                          {formatOrderDateTime(order.created_at)}
+                        </td>
+                        <td className="px-4 py-3">
+                          <span
+                            className={`inline-flex rounded-md border px-2 py-0.5 text-xs font-medium ${meta.bgClass} ${meta.borderClass} ${meta.textClass}`}
+                          >
                             {meta.label}
                           </span>
-                          <span className="text-xs text-[#7D7672]">
-                            {order.order_type === 'dine_in'
-                              ? `Table ${order.table_code_snapshot || '—'}`
-                              : 'Takeaway'}
-                          </span>
-                        </div>
-                        <p className="mt-1 text-xs text-[#AAA4A0]">
-                          {order.customer_name}
-                          {order.customer_phone ? ` · ${order.customer_phone}` : ''}
-                          {' · '}
-                          <span className="font-mono tabular-nums">
-                            {formatOrderDateTime(order.created_at)}
-                          </span>
-                        </p>
-                      </div>
-
-                      <div className="flex items-center gap-4">
-                        <span className="font-mono font-semibold text-[#F5F0E8] tabular-nums">
+                        </td>
+                        <td className="px-4 py-3 text-right font-semibold tabular-nums text-[#252A25]">
                           {formatPKR(order.total_amount)}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => setExpandedId(isExpanded ? null : order.id)}
-                          className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-[#2D2A2E] bg-[#242225] px-3 text-xs font-medium text-[#F5F0E8] hover:border-[#3F393D]"
-                        >
-                          {isExpanded ? 'Hide' : 'Details'}
-                          {isExpanded ? (
-                            <ChevronUp className="h-3.5 w-3.5" />
-                          ) : (
-                            <ChevronDown className="h-3.5 w-3.5" />
-                          )}
-                        </button>
-                      </div>
-                    </div>
-
-                    {isExpanded && (
-                      <div className="border-t border-[#2D2A2E] bg-[#161517] px-4 py-3.5 text-sm">
-                        <ul className="divide-y divide-[#2D2A2E]">
-                          {(order.order_items || []).map((item) => (
-                            <li key={item.id} className="flex justify-between gap-4 py-2">
-                              <span className="text-[#F5F0E8]">
-                                <span className="font-mono text-copper tabular-nums">
-                                  {item.quantity}×
-                                </span>{' '}
-                                {item.item_name_snapshot}
-                              </span>
-                              <span className="font-mono text-[#AAA4A0] tabular-nums">
-                                {formatPKR(item.line_total)}
-                              </span>
-                            </li>
-                          ))}
-                        </ul>
-                        <p className="mt-2 font-mono text-[11px] text-[#7D7672]">
-                          Tracking Code: {order.tracking_code}
-                        </p>
-                      </div>
-                    )}
-                  </article>
-                );
-              })}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
             </div>
-          )}
+          </div>
         </div>
       )}
 
       <ConfirmDialog
         open={Boolean(cancelTarget)}
-        title={`Cancel order ${cancelTarget?.order_number || ''}?`}
-        description="The order will be removed from the active kitchen board and archived as Cancelled in Order History."
+        title={`Cancel ${cancelTarget?.order_number || 'order'}?`}
+        description="This marks the order cancelled and notifies the customer tracking screen."
         confirmLabel="Cancel Order"
         destructive
-        busy={Boolean(cancelTarget && updatingId === cancelTarget.id)}
-        onConfirm={() => cancelTarget && void handleStatusChange(cancelTarget, 'cancelled')}
+        loading={updatingId === cancelTarget?.id}
+        onConfirm={() => {
+          if (cancelTarget) void handleTransition(cancelTarget, 'cancelled');
+        }}
         onCancel={() => setCancelTarget(null)}
       />
     </StaffLayout>

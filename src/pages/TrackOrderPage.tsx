@@ -1,330 +1,459 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, Check, RefreshCw, Search, XCircle } from 'lucide-react';
-import { CustomerHeader } from '../components/customer/CustomerHeader';
-import { SupabaseNotice } from '../components/ui/SupabaseNotice';
-import { useBranding } from '../context/BrandingContext';
+import React, { useCallback, useEffect, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import {
+  ArrowLeft,
+  CheckCircle2,
+  ExternalLink,
+  Loader2,
+  RefreshCw,
+  Search,
+  Star,
+  AlertCircle,
+  MessageSquareHeart,
+  ReceiptText,
+} from 'lucide-react';
 import { fetchOrderByCode, subscribeToOrderTracking } from '../services/orderService';
-import { getReadableError, isSupabaseConfigured } from '../services/supabase';
+import { submitCustomerReview } from '../services/featureService';
+import { isSupabaseConfigured } from '../services/supabase';
+import { useToast } from '../context/ToastContext';
+import { useBranding } from '../context/BrandingContext';
 import {
   DEFAULT_RESTAURANT_SLUG,
   formatOrderDateTime,
-  formatPKR,
   ORDER_STATUS_META,
   ORDER_TRACKING_STEPS,
+  PAYMENT_METHOD_LABELS,
+  PAYMENT_STATUS_META,
 } from '../lib/format';
+import { DigitalInvoice } from '../components/customer/DigitalInvoice';
+import { SupabaseNotice } from '../components/ui/SupabaseNotice';
 import type { PublicTrackedOrder } from '../types/database';
 
-const POLL_INTERVAL_MS = 6000;
-
 export function TrackOrderPage() {
-  const [searchParams] = useSearchParams();
-  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const initialCode = searchParams.get('code') || '';
+  const { showToast } = useToast();
   const { branding } = useBranding();
-  const initialCode = searchParams.get('code')?.trim() || '';
 
-  const [codeInput, setCodeInput] = useState(initialCode);
+  const [inputCode, setInputCode] = useState(initialCode);
   const [order, setOrder] = useState<PublicTrackedOrder | null>(null);
-  const [loading, setLoading] = useState<boolean>(isSupabaseConfigured && Boolean(initialCode));
-  const [refreshing, setRefreshing] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [notFound, setNotFound] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [showInvoice, setShowInvoice] = useState(false);
 
-  const loadOrder = useCallback(async (targetCode: string, silent = false) => {
-    if (!isSupabaseConfigured || !targetCode.trim()) return;
-    if (!silent) {
+  // Review state
+  const [rating, setRating] = useState<number>(0);
+  const [hoverRating, setHoverRating] = useState<number>(0);
+  const [feedback, setFeedback] = useState('');
+  const [submittingReview, setSubmittingReview] = useState(false);
+  const [reviewError, setReviewError] = useState<string | null>(null);
+
+  const loadOrder = useCallback(async (code: string, quiet = false) => {
+    const clean = code.trim();
+    if (!clean || !isSupabaseConfigured) return;
+    if (!quiet) {
       setLoading(true);
-    } else {
-      setRefreshing(true);
+      setError(null);
+      setNotFound(false);
     }
-    setError(null);
-
     try {
-      const result = await fetchOrderByCode(targetCode);
+      const result = await fetchOrderByCode(clean);
       if (!result) {
         setOrder(null);
-        setError(
-          'No order found with that tracking code. Please enter the complete tracking code from your confirmation screen (e.g. DF-1001-A9B2C3).'
-        );
+        setNotFound(true);
       } else {
         setOrder(result);
+        setNotFound(false);
       }
     } catch (err) {
-      setError(getReadableError(err, 'Unable to fetch order status right now.'));
+      if (!quiet) {
+        setError(err instanceof Error ? err.message : 'Unable to fetch order status.');
+      }
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (!quiet) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    setCodeInput(initialCode);
-    if (initialCode && isSupabaseConfigured) {
-      void loadOrder(initialCode, false);
-    } else {
-      setOrder(null);
-      setError(null);
-      setLoading(false);
+    if (initialCode) {
+      void loadOrder(initialCode);
     }
   }, [initialCode, loadOrder]);
 
   useEffect(() => {
-    if (!isSupabaseConfigured || !order?.tracking_code) return;
-    if (order.status === 'completed' || order.status === 'cancelled') return;
-
-    const unsubscribe = subscribeToOrderTracking(order.tracking_code, () => {
+    if (!order?.tracking_code) return;
+    const unsub = subscribeToOrderTracking(order.tracking_code, () => {
       void loadOrder(order.tracking_code, true);
     });
+    return unsub;
+  }, [order?.tracking_code, loadOrder]);
 
-    const interval = window.setInterval(() => {
-      void loadOrder(order.tracking_code, true);
-    }, POLL_INTERVAL_MS);
-
-    return () => {
-      unsubscribe();
-      window.clearInterval(interval);
-    };
-  }, [order?.tracking_code, order?.status, loadOrder]);
-
-  const handleLookupSubmit = (e: React.FormEvent) => {
+  const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
-    const trimmed = codeInput.trim();
-    if (!trimmed) return;
-    if (/^DF-\d+$/i.test(trimmed)) {
-      setOrder(null);
-      setError(
-        'For your privacy, please enter the full tracking code including the 6-character suffix (e.g. DF-1001-A9B2C3).'
-      );
+    const clean = inputCode.trim();
+    if (!clean) return;
+    setSearchParams({ code: clean });
+    void loadOrder(clean);
+  };
+
+  const handleReviewSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!order) return;
+    setReviewError(null);
+    if (rating < 1 || rating > 5) {
+      setReviewError('Please choose a star rating from 1 to 5.');
       return;
     }
-    navigate(`/track?code=${encodeURIComponent(trimmed)}`);
-  };
-
-  const handleTrackAnother = () => {
-    setCodeInput('');
-    setOrder(null);
-    setError(null);
-    navigate('/track');
-  };
-
-  const currentStepIndex = order ? ORDER_TRACKING_STEPS.indexOf(order.status) : -1;
-  const backToMenuUrl = order?.table_code_snapshot
-    ? `/menu/${DEFAULT_RESTAURANT_SLUG}?table=${encodeURIComponent(order.table_code_snapshot)}`
-    : `/menu/${DEFAULT_RESTAURANT_SLUG}`;
-
-  const historyTimestampByStatus = new Map<string, string>();
-  if (order) {
-    for (const h of order.history) {
-      historyTimestampByStatus.set(h.new_status, h.created_at);
+    setSubmittingReview(true);
+    try {
+      const saved = await submitCustomerReview(order.tracking_code, rating, feedback);
+      setOrder((prev) => (prev ? { ...prev, review: saved } : prev));
+      setFeedback('');
+      setRating(0);
+      showToast('Thank you for sharing your feedback!', 'success');
+    } catch (err) {
+      setReviewError(err instanceof Error ? err.message : 'Unable to submit review.');
+    } finally {
+      setSubmittingReview(false);
     }
+  };
+
+  const currentStepIdx = order ? ORDER_TRACKING_STEPS.indexOf(order.status) : -1;
+  const googleReviewUrl = order?.google_review_url || branding.googleReviewUrl;
+  const reviewsEnabled = order ? order.reviews_enabled !== false : branding.reviewsEnabled;
+
+  if (!isSupabaseConfigured) {
+    return (
+      <div className="min-h-screen bg-[#F3F8F1]/60 px-4 py-10">
+        <SupabaseNotice
+          title="Order tracking unavailable"
+          description="Live order tracking requires a connected Supabase database. Configure VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to enable tracking."
+        />
+      </div>
+    );
   }
 
   return (
-    <div className="min-h-screen bg-[#111112] pb-16 text-[#F5F0E8]">
-      <CustomerHeader
-        restaurantName={order?.restaurant_name || branding.restaurantName}
-        logoUrl={branding.logoUrl}
-        showCartButton={false}
-      />
-
-      <main className="mx-auto max-w-2xl px-4 pt-8 sm:px-6 sm:pt-12">
-        <div className="flex items-center justify-between gap-4">
+    <div className="min-h-screen bg-[#F3F8F1]/60 pb-16 text-[#252A25]">
+      <header className="print:hidden sticky top-0 z-20 border-b border-[#E5EDE3] bg-[#FFFFFF]/95 backdrop-blur-md">
+        <div className="mx-auto flex h-16 max-w-3xl items-center justify-between px-4 sm:px-6">
           <Link
-            to={backToMenuUrl}
-            className="inline-flex min-h-[40px] items-center gap-1.5 text-sm font-medium text-[#AAA4A0] transition-colors hover:text-[#F5F0E8]"
+            to={`/menu/${DEFAULT_RESTAURANT_SLUG}`}
+            className="inline-flex items-center gap-2 text-sm font-medium text-[#5C635C] transition hover:text-[#244B32]"
           >
             <ArrowLeft className="h-4 w-4" />
-            Back to Menu
+            Menu
           </Link>
-          {order && (
-            <button
-              type="button"
-              onClick={handleTrackAnother}
-              className="text-sm font-medium text-[#C58B68] hover:underline whitespace-nowrap"
-            >
-              Track Another Order
-            </button>
-          )}
+          <span className="font-heading text-base font-semibold text-[#252A25]">Track Order</span>
+          <div className="w-16" />
         </div>
+      </header>
 
-        <h1 className="mt-4 font-display text-3xl font-semibold tracking-tight text-[#F5F0E8] sm:text-4xl">
-          Live Order Status
-        </h1>
-        <p className="mt-1.5 text-sm text-[#AAA4A0]">
-          Enter your full private tracking code to follow your dishes from our kitchen to your table.
-        </p>
+      <main className="mx-auto max-w-3xl space-y-6 px-4 py-8 sm:px-6">
+        {/* Search Box */}
+        <section className="print:hidden rounded-2xl border border-[#E5EDE3] bg-[#FFFFFF] p-6 shadow-xs">
+          <h1 className="font-heading text-2xl font-semibold text-[#252A25]">
+            Track Your Order
+          </h1>
+          <p className="mt-1 text-sm text-[#747B74]">
+            Enter the full tracking code from your confirmation screen or digital bill (e.g. DF-1001-A9B2C3).
+          </p>
+          <form onSubmit={handleSearch} className="mt-4 flex flex-col gap-3 sm:flex-row">
+            <div className="relative flex-1">
+              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#747B74]" />
+              <input
+                type="text"
+                value={inputCode}
+                onChange={(e) => setInputCode(e.target.value.toUpperCase())}
+                placeholder="DF-1001-A9B2C3"
+                className="w-full rounded-xl border border-[#E5EDE3] bg-[#F3F8F1]/40 py-2.5 pl-10 pr-4 text-sm font-medium tracking-wider text-[#252A25] placeholder:font-normal placeholder:tracking-normal placeholder:text-[#9AA19A] focus:border-[#548B55] focus:bg-[#FFFFFF] focus:outline-none focus:ring-2 focus:ring-[#548B55]/15"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={loading || !inputCode.trim()}
+              className="btn-accent inline-flex items-center justify-center gap-2 rounded-xl px-5 py-2.5 text-sm font-medium"
+            >
+              {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Check Status'}
+            </button>
+          </form>
+        </section>
 
-        {!isSupabaseConfigured ? (
-          <div className="mt-6">
-            <SupabaseNotice audience="customer" />
+        {error && (
+          <div className="rounded-2xl border border-[#F3CACA] bg-[#FDF1F1] p-4 text-sm text-[#9F2B2B]">
+            {error}
           </div>
-        ) : (
+        )}
+
+        {notFound && (
+          <div className="rounded-2xl border border-[#E5EDE3] bg-[#FFFFFF] p-8 text-center">
+            <AlertCircle className="mx-auto h-8 w-8 text-[#747B74]" />
+            <p className="mt-2 font-heading text-base font-semibold text-[#252A25]">
+              Order not found
+            </p>
+            <p className="mt-1 text-sm text-[#747B74]">
+              Please double-check that you entered the complete tracking code including the 6-character suffix.
+            </p>
+          </div>
+        )}
+
+        {order && (
           <>
-            <form onSubmit={handleLookupSubmit} className="mt-6 flex flex-col gap-2.5 sm:flex-row">
-              <div className="relative flex-1">
-                <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#7D7672]" />
-                <input
-                  type="text"
-                  value={codeInput}
-                  onChange={(e) => setCodeInput(e.target.value)}
-                  placeholder="e.g. DF-1001-A9B2C3"
-                  aria-label="Order tracking code"
-                  className="ring-accent min-h-[48px] w-full rounded-lg border border-[#2D2A2E] bg-[#1C1B1D] pl-10 pr-4 font-mono text-sm text-[#F5F0E8] placeholder:font-sans placeholder:text-[#7D7672] focus:outline-none"
-                />
-              </div>
-              <button
-                type="submit"
-                className="bg-accent min-h-[48px] shrink-0 rounded-lg px-6 py-3 text-sm font-semibold text-accent-ink transition-colors whitespace-nowrap"
-              >
-                Track Order
-              </button>
-            </form>
-
-            {loading ? (
-              <div className="mt-6 space-y-4 rounded-xl border border-[#2D2A2E] bg-[#1C1B1D] p-6">
-                <div className="h-6 w-40 animate-pulse rounded bg-[#2C292D]" />
-                <div className="h-4 w-64 animate-pulse rounded bg-[#242225]" />
-              </div>
-            ) : error ? (
-              <div className="mt-6 rounded-xl border border-[#7A263A]/50 bg-[#1C1B1D] p-6 text-center">
-                <p className="text-sm font-medium text-rose-200">{error}</p>
-              </div>
-            ) : order ? (
-              <div className="mt-7 overflow-hidden rounded-xl border border-[#2D2A2E] bg-[#1C1B1D]">
-                <div className="flex flex-col gap-4 border-b border-[#2D2A2E] bg-[#161517] px-6 py-5 sm:flex-row sm:items-center sm:justify-between">
-                  <div>
-                    <p className="text-xs text-[#7D7672]">{order.restaurant_name}</p>
-                    <div className="mt-1 flex flex-wrap items-baseline gap-2.5">
-                      <h2 className="font-mono text-2xl font-semibold text-[#C58B68] tabular-nums">
-                        {order.order_number}
-                      </h2>
-                      <span
-                        className={`text-sm font-medium ${ORDER_STATUS_META[order.status].textClass}`}
-                      >
-                        {ORDER_STATUS_META[order.status].customerLabel}
-                      </span>
-                    </div>
-                    <p className="mt-1 text-xs text-[#AAA4A0]">
-                      {order.order_type === 'dine_in' ? 'Dine In' : 'Takeaway'}
-                      {order.table_code_snapshot ? ` · Table ${order.table_code_snapshot}` : ''}
-                      {' · '}
-                      <span className="font-mono tabular-nums">{formatOrderDateTime(order.created_at)}</span>
-                    </p>
-                  </div>
-
+            {/* Status Progress Card */}
+            <section className="print:hidden rounded-2xl border border-[#E5EDE3] bg-[#FFFFFF] p-6 shadow-xs">
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div>
+                  <p className="text-xs font-medium uppercase tracking-wider text-[#747B74]">
+                    {order.restaurant_name}
+                  </p>
+                  <h2 className="mt-0.5 font-heading text-2xl font-semibold tabular-nums text-[#244B32]">
+                    {order.order_number}
+                  </h2>
+                  <p className="mt-0.5 text-xs text-[#747B74]">
+                    {formatOrderDateTime(order.created_at)} ·{' '}
+                    {order.order_type === 'dine_in'
+                      ? `Table ${order.table_code_snapshot || '—'}`
+                      : 'Takeaway'}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => void loadOrder(order.tracking_code, true)}
-                    disabled={refreshing}
-                    className="inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1.5 self-start rounded-lg border border-[#3F393D] bg-[#111112] px-3.5 py-2 text-xs font-medium text-[#F5F0E8] transition-colors hover:bg-[#242225] disabled:opacity-60 sm:self-center whitespace-nowrap"
+                    onClick={() => void loadOrder(order.tracking_code)}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-[#E5EDE3] px-3 py-2 text-xs font-medium text-[#5C635C] hover:bg-[#F3F8F1]"
                   >
-                    <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+                    <RefreshCw className="h-3.5 w-3.5" />
                     Refresh
                   </button>
-                </div>
-
-                <div className="px-6 py-6 sm:px-8">
-                  {order.status === 'cancelled' ? (
-                    <div className="flex items-start gap-3 rounded-lg border border-[#7A263A]/60 bg-[#7A263A]/15 p-5">
-                      <XCircle className="mt-0.5 h-6 w-6 shrink-0 text-rose-300" />
-                      <div>
-                        <h3 className="font-display text-lg font-semibold text-[#F5F0E8]">
-                          Order Cancelled
-                        </h3>
-                        <p className="mt-1 text-sm text-[#AAA4A0]">
-                          This order has been cancelled. Please speak with restaurant staff if you have questions.
-                        </p>
-                      </div>
-                    </div>
-                  ) : (
-                    <ol className="relative space-y-5" aria-label="Order progress timeline">
-                      {ORDER_TRACKING_STEPS.map((step, index) => {
-                        const completed = index <= currentStepIndex;
-                        const isCurrent = index === currentStepIndex;
-                        const stepTime = historyTimestampByStatus.get(step);
-                        const isLast = index === ORDER_TRACKING_STEPS.length - 1;
-
-                        return (
-                          <li key={step} className="relative flex items-start gap-4">
-                            {!isLast && (
-                              <span
-                                aria-hidden="true"
-                                className={`absolute left-[15px] top-8 h-[calc(100%+4px)] w-[2px] ${
-                                  index < currentStepIndex ? 'bg-[#7A263A]' : 'bg-[#2D2A2E]'
-                                }`}
-                              />
-                            )}
-                            <span
-                              className={`relative z-10 flex h-8 w-8 shrink-0 items-center justify-center rounded-full border text-xs font-semibold transition-colors ${
-                                completed
-                                  ? 'border-[#C58B68]/60 bg-[#7A263A] text-[#F5F0E8]'
-                                  : 'border-[#3F393D] bg-[#111112] text-[#7D7672]'
-                              }`}
-                            >
-                              {completed ? <Check className="h-4 w-4 stroke-[2.25]" /> : index + 1}
-                            </span>
-                            <div className="pt-0.5">
-                              <p
-                                className={`text-sm font-semibold ${
-                                  completed ? 'text-[#F5F0E8]' : 'text-[#7D7672]'
-                                }`}
-                              >
-                                {ORDER_STATUS_META[step].customerLabel}
-                                {isCurrent && order.status !== 'completed' && (
-                                  <span className="ml-2 text-xs font-medium text-[#C58B68]">
-                                    In progress
-                                  </span>
-                                )}
-                              </p>
-                              <p className="mt-0.5 font-mono text-xs text-[#AAA4A0] tabular-nums">
-                                {stepTime
-                                  ? formatOrderDateTime(stepTime)
-                                  : completed
-                                    ? 'Completed'
-                                    : 'Pending'}
-                              </p>
-                            </div>
-                          </li>
-                        );
-                      })}
-                    </ol>
-                  )}
-
-                  <div className="mt-8 border-t border-[#2D2A2E] pt-6">
-                    <h3 className="font-display text-lg font-semibold text-[#F5F0E8]">
-                      Order Details
-                    </h3>
-                    <ul className="mt-3 divide-y divide-[#2D2A2E]">
-                      {order.items.map((item) => (
-                        <li
-                          key={item.id}
-                          className="flex items-start justify-between gap-4 py-2.5 text-sm"
-                        >
-                          <div>
-                            <span className="font-medium text-[#F5F0E8]">
-                              <span className="font-mono text-[#C58B68] tabular-nums">{item.quantity}×</span>{' '}
-                              {item.item_name_snapshot}
-                            </span>
-                            {(item.selected_options_json || []).length > 0 && (
-                              <p className="text-xs text-[#AAA4A0]">
-                                {item.selected_options_json.map((o) => o.label).join(' · ')}
-                              </p>
-                            )}
-                          </div>
-                          <span className="shrink-0 font-mono font-medium text-[#F5F0E8] tabular-nums">
-                            {formatPKR(item.line_total)}
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-                    <div className="mt-3 flex items-center justify-between border-t border-[#2D2A2E] pt-3 text-base font-semibold text-[#F5F0E8]">
-                      <span className="font-display text-lg capitalize">Total ({order.payment_method})</span>
-                      <span className="font-mono text-[#C58B68] tabular-nums">{formatPKR(order.total_amount)}</span>
-                    </div>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowInvoice((v) => !v)}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-[#D5E6D2] bg-[#F3F8F1] px-3 py-2 text-xs font-medium text-[#244B32] hover:bg-[#E9F2E5]"
+                  >
+                    <ReceiptText className="h-3.5 w-3.5" />
+                    {showInvoice ? 'Hide Bill' : 'Digital Bill'}
+                  </button>
                 </div>
               </div>
-            ) : null}
+
+              {/* Payment Status Summary */}
+              {(() => {
+                const payStatus = order.payment_status || 'unpaid';
+                const pMeta = PAYMENT_STATUS_META[payStatus];
+                return (
+                  <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E5EDE3] bg-[#FAFCF9] px-4 py-3 text-xs">
+                    <span className="text-[#5C635C]">
+                      Payment:{' '}
+                      <strong className="text-[#252A25]">
+                        {PAYMENT_METHOD_LABELS[order.payment_method] || order.payment_method}
+                      </strong>
+                      {order.payment_reference && ` · Ref ${order.payment_reference}`}
+                    </span>
+                    <span
+                      className={`inline-flex items-center rounded-md border px-2 py-0.5 font-medium ${pMeta.bgClass} ${pMeta.borderClass} ${pMeta.textClass}`}
+                    >
+                      {pMeta.label}
+                    </span>
+                  </div>
+                );
+              })()}
+
+              {/* Progress Steps */}
+              {order.status === 'cancelled' ? (
+                <div className="mt-6 rounded-xl border border-[#F3CACA] bg-[#FDF1F1] p-4 text-sm text-[#9F2B2B]">
+                  This order was cancelled. Please contact the restaurant if you have any questions.
+                </div>
+              ) : (
+                <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-5">
+                  {ORDER_TRACKING_STEPS.map((step, idx) => {
+                    const completed = idx <= currentStepIdx;
+                    const meta = ORDER_STATUS_META[step];
+                    return (
+                      <div
+                        key={step}
+                        className={`rounded-xl border p-3 text-left sm:text-center transition ${
+                          completed
+                            ? 'border-[#B8DCB9] bg-[#F3F8F1]'
+                            : 'border-[#E5EDE3] bg-[#FFFFFF]'
+                        }`}
+                      >
+                        <div
+                          className={`mb-1.5 inline-flex h-7 w-7 items-center justify-center rounded-full text-xs font-semibold ${
+                            completed
+                              ? 'bg-[#548B55] text-white'
+                              : 'bg-[#EEF3EC] text-[#747B74]'
+                          }`}
+                        >
+                          {completed ? <CheckCircle2 className="h-4 w-4" /> : idx + 1}
+                        </div>
+                        <p
+                          className={`text-xs font-medium ${
+                            completed ? 'text-[#244B32]' : 'text-[#747B74]'
+                          }`}
+                        >
+                          {meta.customerLabel}
+                        </p>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+
+            {/* Printable Digital Invoice */}
+            {showInvoice && <DigitalInvoice order={order} />}
+
+            {/* Rate Your Experience & Google Review (Shown after completion; Google button NOT gated) */}
+            {order.status === 'completed' && reviewsEnabled && (
+              <section className="print:hidden rounded-2xl border border-[#C8DFC6] bg-[#FFFFFF] p-6 shadow-xs">
+                <div className="flex items-start gap-3">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#F3F8F1] text-[#548B55]">
+                    <MessageSquareHeart className="h-5 w-5" />
+                  </div>
+                  <div>
+                    <h3 className="font-heading text-lg font-semibold text-[#252A25]">
+                      Rate Your Experience
+                    </h3>
+                    <p className="mt-0.5 text-sm text-[#747B74]">
+                      We hope you enjoyed your meal from {order.restaurant_name}. Share your honest feedback with our team.
+                    </p>
+                  </div>
+                </div>
+
+                {order.review ? (
+                  <div className="mt-5 rounded-xl border border-[#E5EDE3] bg-[#F3F8F1]/60 p-4">
+                    <div className="flex items-center gap-1">
+                      {[1, 2, 3, 4, 5].map((s) => (
+                        <Star
+                          key={s}
+                          className={`h-4.5 w-4.5 ${
+                            s <= order.review!.rating
+                              ? 'fill-[#548B55] text-[#548B55]'
+                              : 'text-[#C9D6C6]'
+                          }`}
+                        />
+                      ))}
+                      <span className="ml-2 text-xs font-medium text-[#244B32]">
+                        {order.review.rating}/5 · Review Submitted
+                      </span>
+                    </div>
+                    {order.review.feedback && (
+                      <p className="mt-2 text-sm text-[#252A25]">{order.review.feedback}</p>
+                    )}
+                    {order.review.admin_response && (
+                      <div className="mt-3 rounded-lg border border-[#D5E6D2] bg-[#FFFFFF] p-3 text-xs">
+                        <p className="font-medium text-[#244B32]">
+                          Response from {order.restaurant_name}
+                        </p>
+                        <p className="mt-1 text-[#5C635C]">{order.review.admin_response}</p>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <form onSubmit={handleReviewSubmit} className="mt-5 space-y-4">
+                    <div>
+                      <p className="mb-2 text-xs font-medium text-[#5C635C]">Your Rating</p>
+                      <div className="flex items-center gap-1.5">
+                        {[1, 2, 3, 4, 5].map((star) => {
+                          const active = star <= (hoverRating || rating);
+                          return (
+                            <button
+                              key={star}
+                              type="button"
+                              onMouseEnter={() => setHoverRating(star)}
+                              onMouseLeave={() => setHoverRating(0)}
+                              onClick={() => setRating(star)}
+                              className="rounded-lg p-1 transition hover:bg-[#F3F8F1]"
+                              aria-label={`Rate ${star} star${star > 1 ? 's' : ''}`}
+                            >
+                              <Star
+                                className={`h-7 w-7 transition ${
+                                  active
+                                    ? 'fill-[#548B55] text-[#548B55]'
+                                    : 'text-[#CBD6C9]'
+                                }`}
+                              />
+                            </button>
+                          );
+                        })}
+                        {rating > 0 && (
+                          <span className="ml-2 text-xs font-medium text-[#244B32]">
+                            {rating} out of 5
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="mb-1.5 block text-xs font-medium text-[#5C635C]">
+                        Written Feedback (optional)
+                      </label>
+                      <textarea
+                        rows={3}
+                        value={feedback}
+                        onChange={(e) => setFeedback(e.target.value)}
+                        placeholder="Tell us about the food quality, packaging, or service..."
+                        maxLength={1000}
+                        className="w-full rounded-xl border border-[#E5EDE3] bg-[#FFFFFF] px-3.5 py-2.5 text-sm text-[#252A25] placeholder:text-[#9AA19A] focus:border-[#548B55] focus:outline-none focus:ring-2 focus:ring-[#548B55]/15"
+                      />
+                    </div>
+
+                    {reviewError && (
+                      <p className="rounded-xl border border-[#F3CACA] bg-[#FDF1F1] px-3 py-2 text-xs text-[#9F2B2B]">
+                        {reviewError}
+                      </p>
+                    )}
+
+                    <button
+                      type="submit"
+                      disabled={submittingReview || rating < 1}
+                      className="btn-accent inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-medium"
+                    >
+                      {submittingReview && <Loader2 className="h-4 w-4 animate-spin" />}
+                      Submit Feedback
+                    </button>
+                  </form>
+                )}
+
+                {/* Separate, UNGATED Google Review Button — visible to ALL customers */}
+                {googleReviewUrl && (
+                  <div className="mt-5 flex flex-col items-start justify-between gap-3 border-t border-[#E5EDE3] pt-5 sm:flex-row sm:items-center">
+                    <p className="text-xs text-[#5C635C]">
+                      Would you also like to share your experience publicly on Google?
+                    </p>
+                    <a
+                      href={googleReviewUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex shrink-0 items-center gap-2 rounded-xl border border-[#D5E6D2] bg-[#F3F8F1] px-4 py-2 text-xs font-medium text-[#244B32] transition hover:bg-[#E9F2E5]"
+                    >
+                      Review us on Google
+                      <ExternalLink className="h-3.5 w-3.5" />
+                    </a>
+                  </div>
+                )}
+              </section>
+            )}
           </>
+        )}
+
+        {/* Independent, voluntary Google Review link — never gated by rating or order state */}
+        {googleReviewUrl && (!order || order.status !== 'completed' || !reviewsEnabled) && (
+          <section className="print:hidden flex flex-col items-start justify-between gap-3 rounded-2xl border border-[#E5EDE3] bg-[#FFFFFF] p-5 sm:flex-row sm:items-center">
+            <p className="text-xs text-[#5C635C]">
+              Visited us recently? You are always welcome to share an honest review on Google.
+            </p>
+            <a
+              href={googleReviewUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex shrink-0 items-center gap-2 rounded-xl border border-[#D5E6D2] bg-[#F3F8F1] px-4 py-2 text-xs font-medium text-[#244B32] transition hover:bg-[#E9F2E5]"
+            >
+              Review Us on Google
+              <ExternalLink className="h-3.5 w-3.5" />
+            </a>
+          </section>
         )}
       </main>
     </div>

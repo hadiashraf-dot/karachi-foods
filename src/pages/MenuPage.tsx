@@ -1,557 +1,576 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
-import { ArrowDown, Clock, MapPin, Minus, Phone, Plus, Search, ShoppingBag, X } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
+import {
+  BellRing,
+  Clock,
+  MapPin,
+  Phone,
+  Plus,
+  Search,
+  ShoppingBag,
+  Star,
+  AlertCircle,
+  CheckCircle2,
+  Loader2,
+  ExternalLink,
+} from 'lucide-react';
+import { fetchRestaurantAndMenu, type MenuBundle } from '../services/menuService';
+import { requestWaiterCall } from '../services/featureService';
+import { isSupabaseConfigured } from '../services/supabase';
+import { DEFAULT_RESTAURANT_SLUG, formatPKR } from '../lib/format';
+import { useCart } from '../context/CartContext';
+import { useToast } from '../context/ToastContext';
+import { useBranding } from '../context/BrandingContext';
 import { CustomerHeader } from '../components/customer/CustomerHeader';
 import { CartDrawer } from '../components/customer/CartDrawer';
 import { ItemDetailsModal } from '../components/customer/ItemDetailsModal';
-import { FoodImage, HERO_FOOD_IMAGE } from '../components/ui/FoodImage';
-import { MenuGridSkeleton } from '../components/ui/LoadingSkeleton';
+import { MenuSkeletonGrid } from '../components/ui/LoadingSkeleton';
 import { SupabaseNotice } from '../components/ui/SupabaseNotice';
-import { useBranding } from '../context/BrandingContext';
-import { useCart } from '../context/CartContext';
-import { useToast } from '../context/ToastContext';
-import { fetchRestaurantAndMenu, type MenuBundle } from '../services/menuService';
-import { getReadableError, isSupabaseConfigured } from '../services/supabase';
-import { DEFAULT_RESTAURANT_SLUG, formatPKR } from '../lib/format';
+import { FoodImage, HERO_FOOD_IMAGE } from '../components/ui/FoodImage';
 import type { MenuItem, SelectedCartOption } from '../types/database';
 
 export function MenuPage() {
+  const { slug } = useParams<{ slug: string }>();
   const [searchParams] = useSearchParams();
   const tableParam = searchParams.get('table');
-  const {
-    items: cartItems,
-    setTableCode,
-    tableCode,
-    addItem,
-    updateQuantity,
-    itemCount,
-    subtotal,
-    syncAvailability,
-  } = useCart();
-  const { branding, applySettings } = useBranding();
+  const effectiveSlug = slug || DEFAULT_RESTAURANT_SLUG;
+
+  const { addItem, itemCount, subtotal, setTableCode } = useCart();
   const { showToast } = useToast();
+  const { branding, applySettings } = useBranding();
 
   const [bundle, setBundle] = useState<MenuBundle | null>(null);
-  const [loading, setLoading] = useState<boolean>(isSupabaseConfigured);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [selectedCategory, setSelectedCategory] = useState<string>('all');
-  const [searchQuery, setSearchQuery] = useState<string>('');
-  const [activeItem, setActiveItem] = useState<MenuItem | null>(null);
-  const [cartOpen, setCartOpen] = useState<boolean>(false);
-  const [cartBump, setCartBump] = useState<boolean>(false);
-  const prevCountRef = useRef<number>(itemCount);
+  const [activeCategoryId, setActiveCategoryId] = useState<string>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [cartOpen, setCartOpen] = useState(false);
+  const [selectedItem, setSelectedItem] = useState<MenuItem | null>(null);
 
-  const effectiveTableCode = tableParam?.trim() || tableCode || null;
-
-  useEffect(() => {
-    if (itemCount > prevCountRef.current) {
-      setCartBump(true);
-      const timer = window.setTimeout(() => setCartBump(false), 260);
-      prevCountRef.current = itemCount;
-      return () => window.clearTimeout(timer);
-    }
-    prevCountRef.current = itemCount;
-  }, [itemCount]);
+  // One-tap Call Waiter state
+  const [callingWaiter, setCallingWaiter] = useState(false);
+  const [waiterCooldown, setWaiterCooldown] = useState(0);
+  const [waiterNotified, setWaiterNotified] = useState(false);
 
   useEffect(() => {
-    const cleanParam = tableParam?.trim() || '';
-    if (cleanParam && cleanParam !== tableCode) {
-      setTableCode(cleanParam);
-    }
-  }, [tableParam, tableCode, setTableCode]);
+    if (waiterCooldown <= 0) return;
+    const timer = window.setInterval(() => {
+      setWaiterCooldown((prev) => Math.max(0, prev - 1));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [waiterCooldown]);
 
   useEffect(() => {
-    if (!isSupabaseConfigured) {
-      setLoading(false);
-      return;
-    }
-
-    let cancelled = false;
-    setLoading(true);
-    setError(null);
-
-    fetchRestaurantAndMenu(DEFAULT_RESTAURANT_SLUG, effectiveTableCode)
-      .then((data) => {
-        if (cancelled) return;
+    let active = true;
+    const load = async () => {
+      if (!isSupabaseConfigured) {
+        setLoading(false);
+        return;
+      }
+      setLoading(true);
+      setError(null);
+      try {
+        const data = await fetchRestaurantAndMenu(effectiveSlug, tableParam);
+        if (!active) return;
         setBundle(data);
         applySettings(data.settings);
-        syncAvailability(data.items);
-      })
-      .catch((err) => {
-        if (cancelled) return;
-        setError(getReadableError(err, 'Unable to load menu right now.'));
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [effectiveTableCode, syncAvailability, applySettings]);
-
-  const categoryMap = useMemo(() => {
-    const map = new Map<string, { name: string; slug: string }>();
-    for (const cat of bundle?.categories || []) {
-      map.set(cat.id, { name: cat.name, slug: cat.slug });
-    }
-    return map;
-  }, [bundle]);
-
-  const simpleCartEntryByItemId = useMemo(() => {
-    const map = new Map<string, { cartKey: string; quantity: number }>();
-    for (const entry of cartItems) {
-      if (entry.selected_options.length === 0 && !entry.special_instructions) {
-        map.set(entry.menu_item_id, { cartKey: entry.cart_key, quantity: entry.quantity });
+        setTableCode(data.activeTable ? data.activeTable.table_code : null);
+      } catch (err) {
+        if (!active) return;
+        setError(err instanceof Error ? err.message : 'Unable to load menu right now.');
+      } finally {
+        if (active) setLoading(false);
       }
-    }
-    return map;
-  }, [cartItems]);
+    };
+    void load();
+    return () => {
+      active = false;
+    };
+  }, [effectiveSlug, tableParam, setTableCode, applySettings]);
 
-  const filteredItems = useMemo(() => {
-    const items = bundle?.items || [];
-    const q = searchQuery.trim().toLowerCase();
-    return items.filter((item) => {
-      if (selectedCategory !== 'all' && item.category_id !== selectedCategory) return false;
-      if (!q) return true;
-      const catName = categoryMap.get(item.category_id)?.name.toLowerCase() || '';
-      return (
-        (item.name || '').toLowerCase().includes(q) ||
-        (item.description || '').toLowerCase().includes(q) ||
-        catName.includes(q)
+  const handleCallWaiter = async () => {
+    if (!bundle?.activeTable || callingWaiter || waiterCooldown > 0) return;
+    setCallingWaiter(true);
+    try {
+      const res = await requestWaiterCall(bundle.activeTable.table_code, bundle.restaurant.slug);
+      setWaiterNotified(true);
+      setWaiterCooldown(res.cooldown_seconds || 90);
+      showToast(
+        `Waiter notified for Table ${bundle.activeTable.table_code}. Someone will be right with you.`,
+        'success'
       );
-    });
-  }, [bundle, selectedCategory, searchQuery, categoryMap]);
-
-  const restaurantName = bundle?.settings.restaurant_name || branding.restaurantName;
-  const restaurantTagline =
-    (bundle?.settings.tagline || '').trim() ||
-    bundle?.settings.description ||
-    branding.tagline;
-
-  const handleAddFromModal = (
-    item: MenuItem,
-    quantity: number,
-    selectedOptions: SelectedCartOption[],
-    instructions: string
-  ) => {
-    addItem(item, quantity, selectedOptions, instructions);
-    showToast(`Added ${quantity} × ${item.name} to your order.`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to call waiter right now.';
+      showToast(msg, 'error');
+      const secMatch = msg.match(/(\d+)\s*seconds/i);
+      if (secMatch) {
+        setWaiterCooldown(Number(secMatch[1]) || 60);
+      }
+    } finally {
+      setCallingWaiter(false);
+    }
   };
 
-  const handleQuickAdd = (e: React.MouseEvent, item: MenuItem) => {
-    e.stopPropagation();
+  const handleQuickAdd = (item: MenuItem) => {
     if (!item.is_available) return;
-    const hasRequired = (item.options_json || []).some((g) => g.required);
-    if (hasRequired) {
-      setActiveItem(item);
+    const hasOptions = Array.isArray(item.options_json) && item.options_json.length > 0;
+    if (hasOptions) {
+      setSelectedItem(item);
       return;
     }
     addItem(item, 1, [], '');
-    showToast(`Added ${item.name} to your order.`);
+    showToast(`${item.name} added to cart`, 'success');
   };
 
+  const handleModalAdd = (payload: {
+    item: MenuItem;
+    selectedOptions: SelectedCartOption[];
+    quantity: number;
+    specialInstructions: string;
+  }) => {
+    addItem(
+      payload.item,
+      payload.quantity,
+      payload.selectedOptions,
+      payload.specialInstructions
+    );
+    showToast(`${payload.item.name} added to cart`, 'success');
+  };
+
+  const filteredItems = useMemo(() => {
+    if (!bundle) return [];
+    const q = searchQuery.trim().toLowerCase();
+    return bundle.items.filter((item) => {
+      const matchesCat = activeCategoryId === 'all' || item.category_id === activeCategoryId;
+      const matchesSearch =
+        !q ||
+        item.name.toLowerCase().includes(q) ||
+        item.description.toLowerCase().includes(q);
+      return matchesCat && matchesSearch;
+    });
+  }, [bundle, activeCategoryId, searchQuery]);
+
+  const popularItems = useMemo(
+    () => (bundle ? bundle.items.filter((i) => i.is_popular && i.is_available).slice(0, 6) : []),
+    [bundle]
+  );
+
+  const groupedByCategory = useMemo(() => {
+    if (!bundle) return [];
+    return bundle.categories
+      .map((cat) => ({
+        category: cat,
+        items: filteredItems.filter((item) => item.category_id === cat.id),
+      }))
+      .filter((group) => group.items.length > 0);
+  }, [bundle, filteredItems]);
+
+  const activeTable = bundle?.activeTable || null;
+  const waiterCallsEnabled = bundle?.settings?.waiter_calls_enabled !== false;
+
+  if (!isSupabaseConfigured) {
+    return (
+      <div className="min-h-screen bg-[#FFFFFF] px-4 py-10">
+        <SupabaseNotice />
+      </div>
+    );
+  }
+
   return (
-    <div className="min-h-screen bg-[#111112] pb-28 text-[#F5F0E8]">
+    <div className="min-h-screen bg-[#FFFFFF] pb-28 text-[#252A25]">
       <CustomerHeader
-        restaurantName={restaurantName}
-        logoUrl={bundle?.settings.logo_url ?? branding.logoUrl}
+        restaurantName={bundle?.settings?.restaurant_name}
+        tableCode={activeTable?.table_code || null}
+        logoUrl={bundle?.settings?.logo_url}
         onOpenCart={() => setCartOpen(true)}
       />
 
-      {/* Editorial 2-Column Split Hero */}
-      <section className="mx-auto max-w-6xl px-4 pt-6 sm:px-6 sm:pt-8">
-        <div className="grid grid-cols-1 items-stretch overflow-hidden rounded-xl border border-[#2D2A2E] bg-[#1C1B1D] lg:grid-cols-12">
-          {/* Left Editorial Column */}
-          <div className="flex flex-col justify-between p-6 sm:p-8 lg:col-span-5 lg:p-10">
-            <div>
-              <p className="text-xs font-medium tracking-wide text-[#C58B68]">
-                {bundle?.activeTable
-                  ? `Ordering for ${bundle.activeTable.label}`
-                  : tableCode
-                    ? `Table ${tableCode}`
-                    : 'Dine-In · Takeaway'}
-                {bundle && !bundle.settings.is_accepting_orders ? ' · Orders Paused' : ''}
-              </p>
-
-              <h1 className="mt-4 font-display text-3xl font-semibold leading-[1.12] tracking-tight text-[#F5F0E8] sm:text-4xl lg:text-[2.65rem]">
-                {restaurantName}
-              </h1>
-
-              <div className="my-5 h-px w-16 bg-[#C58B68]/60" />
-
-              <p className="max-w-md text-sm leading-relaxed text-[#AAA4A0] sm:text-[15px]">
-                {restaurantTagline}
-              </p>
-
-              <div className="mt-7 flex flex-wrap items-center gap-3">
-                <a
-                  href="#menu-gallery"
-                  className="bg-accent inline-flex min-h-[44px] items-center gap-2 rounded-lg px-5 py-2.5 text-sm font-semibold text-accent-ink transition-colors whitespace-nowrap"
-                >
-                  Explore Menu
-                  <ArrowDown className="h-4 w-4" />
-                </a>
-                <Link
-                  to="/track"
-                  className="inline-flex min-h-[44px] items-center rounded-lg border border-[#3F393D] px-4 py-2.5 text-sm font-medium text-[#F5F0E8] transition-colors hover:border-[#C58B68]/60 hover:text-[#C58B68] whitespace-nowrap"
-                >
-                  Track Order
-                </Link>
+      {/* Fresh Airy Split Hero */}
+      <section className="border-b border-[#E5EDE3] bg-[#F3F8F1]">
+        <div className="mx-auto grid max-w-6xl grid-cols-1 items-center gap-8 px-4 py-8 sm:px-6 lg:grid-cols-12 lg:py-12">
+          <div className="lg:col-span-6">
+            {activeTable && (
+              <div className="mb-3 inline-flex items-center gap-1.5 rounded-lg border border-[#C8DFC6] bg-[#FFFFFF] px-3 py-1 text-xs font-medium text-[#244B32]">
+                <MapPin className="h-3.5 w-3.5 text-[#548B55]" />
+                Dine-In · Table {activeTable.table_code} ({activeTable.label})
               </div>
+            )}
+
+            <h1 className="font-heading text-3xl font-semibold tracking-tight text-[#252A25] sm:text-4xl lg:text-[42px] lg:leading-[1.12]">
+              {bundle?.settings?.restaurant_name || branding.restaurantName}
+            </h1>
+            <p className="mt-3 max-w-lg text-sm leading-relaxed text-[#5C635C] sm:text-base">
+              {bundle?.settings?.tagline || branding.tagline}
+            </p>
+
+            <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-[#5C635C] sm:text-sm">
+              {(bundle?.settings?.opening_hours || branding.openingHours) && (
+                <span className="inline-flex items-center gap-1.5">
+                  <Clock className="h-4 w-4 text-[#548B55]" />
+                  {bundle?.settings?.opening_hours || branding.openingHours}
+                </span>
+              )}
+              {(bundle?.settings?.phone || branding.phone) && (
+                <span className="inline-flex items-center gap-1.5">
+                  <Phone className="h-4 w-4 text-[#548B55]" />
+                  {bundle?.settings?.phone || branding.phone}
+                </span>
+              )}
+              {(bundle?.settings?.address || branding.address) && (
+                <span className="inline-flex items-center gap-1.5">
+                  <MapPin className="h-4 w-4 text-[#548B55]" />
+                  {bundle?.settings?.address || branding.address}
+                </span>
+              )}
             </div>
 
-            <div className="mt-8 space-y-2 border-t border-[#2D2A2E] pt-5 text-xs text-[#AAA4A0]">
-              {(bundle?.settings.opening_hours || branding.openingHours) && (
-                <p className="flex items-center gap-2">
-                  <Clock className="h-3.5 w-3.5 shrink-0 text-[#C58B68]" />
-                  <span>{bundle?.settings.opening_hours || branding.openingHours}</span>
-                </p>
-              )}
-              {(bundle?.settings.phone || branding.phone) && (
-                <p className="flex items-center gap-2 font-mono tabular-nums">
-                  <Phone className="h-3.5 w-3.5 shrink-0 text-[#C58B68]" />
-                  <span>{bundle?.settings.phone || branding.phone}</span>
-                </p>
-              )}
-              {(bundle?.settings.address || branding.address) && (
-                <p className="flex items-center gap-2">
-                  <MapPin className="h-3.5 w-3.5 shrink-0 text-[#C58B68]" />
-                  <span>{bundle?.settings.address || branding.address}</span>
-                </p>
+            <div className="mt-6 flex flex-wrap items-center gap-3">
+              <a
+                href="#menu-section"
+                className="btn-accent inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-medium shadow-sm"
+              >
+                Explore Menu
+              </a>
+
+              {/* Prominent One-Tap Call Waiter Button (Dine-In Only) */}
+              {activeTable && waiterCallsEnabled && (
+                <button
+                  type="button"
+                  onClick={() => void handleCallWaiter()}
+                  disabled={callingWaiter || waiterCooldown > 0}
+                  className={`inline-flex items-center gap-2 rounded-xl border px-5 py-2.5 text-sm font-medium transition ${
+                    waiterCooldown > 0
+                      ? 'border-[#C8DFC6] bg-[#FFFFFF] text-[#244B32]'
+                      : 'border-[#244B32] bg-[#244B32] text-white hover:bg-[#1E3F2A]'
+                  } disabled:cursor-not-allowed`}
+                >
+                  {callingWaiter ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : waiterNotified && waiterCooldown > 0 ? (
+                    <CheckCircle2 className="h-4 w-4 text-[#548B55]" />
+                  ) : (
+                    <BellRing className="h-4 w-4" />
+                  )}
+                  {waiterCooldown > 0
+                    ? `Waiter Notified (${waiterCooldown}s)`
+                    : 'Call Waiter'}
+                </button>
               )}
             </div>
+            {activeTable && waiterNotified && waiterCooldown > 0 && (
+              <p className="mt-3 inline-flex items-center gap-1.5 rounded-xl border border-[#B8DCB9] bg-[#E6F4E7] px-3 py-1.5 text-xs font-medium text-[#244B32]">
+                <CheckCircle2 className="h-3.5 w-3.5 text-[#548B55]" />
+                Table {activeTable.table_code} assistance request sent. A staff member will be right with you.
+              </p>
+            )}
           </div>
 
-          {/* Right Full-Bleed Photography Column */}
-          <div className="relative min-h-[240px] overflow-hidden bg-[#111112] sm:min-h-[300px] lg:col-span-7 lg:min-h-[380px]">
-            <img
-              src={HERO_FOOD_IMAGE}
-              alt={`${restaurantName} charcoal BBQ feast`}
-              referrerPolicy="no-referrer"
-              className="h-full w-full object-cover object-center lg:absolute lg:inset-0"
-            />
-            <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#111112]/45 via-transparent to-transparent lg:bg-gradient-to-r lg:from-[#1C1B1D]/35 lg:via-transparent lg:to-transparent" />
+          <div className="lg:col-span-6">
+            <div className="overflow-hidden rounded-3xl border border-[#E5EDE3] bg-[#FFFFFF] shadow-md">
+              <img
+                src={HERO_FOOD_IMAGE}
+                alt={bundle?.settings?.restaurant_name || 'Karachi Foods fresh Pakistani feast'}
+                className="aspect-[16/10] w-full object-cover object-center"
+              />
+            </div>
           </div>
         </div>
       </section>
 
-      {/* Menu Section */}
-      <main id="menu-gallery" className="mx-auto max-w-6xl scroll-mt-20 px-4 pt-10 sm:px-6">
-        {!isSupabaseConfigured ? (
-          <div className="py-6">
-            <SupabaseNotice audience="customer" />
-          </div>
-        ) : loading ? (
-          <div className="space-y-6">
-            <div className="h-11 w-full max-w-sm animate-pulse rounded-lg bg-[#1C1B1D]" />
-            <MenuGridSkeleton />
-          </div>
-        ) : error ? (
-          <div className="rounded-xl border border-[#7A263A]/50 bg-[#1C1B1D] p-8 text-center">
-            <h2 className="font-display text-2xl font-semibold text-[#F5F0E8]">
-              Unable to load menu
-            </h2>
-            <p className="mx-auto mt-2 max-w-xl text-sm text-[#AAA4A0]">{error}</p>
-            <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
-              <button
-                type="button"
-                onClick={() => window.location.reload()}
-                className="bg-accent min-h-[44px] rounded-lg px-5 py-2.5 text-sm font-semibold text-accent-ink"
-              >
-                Retry
-              </button>
-              <Link
-                to="/setup"
-                className="inline-flex min-h-[44px] items-center rounded-lg border border-[#3F393D] bg-[#111112] px-5 py-2.5 text-sm font-medium text-[#F5F0E8] hover:bg-[#242225]"
-              >
-                Open Setup Guide
-              </Link>
+      <main id="menu-section" className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
+        {tableParam && !loading && !activeTable && (
+          <div className="mb-6 flex items-start gap-3 rounded-2xl border border-[#F3DFB1] bg-[#FEF7E6] p-4 text-sm text-[#8A5A10]">
+            <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" />
+            <div>
+              <p className="font-medium">Table code &ldquo;{tableParam}&rdquo; is not active.</p>
+              <p className="mt-0.5 text-xs">
+                Please ask a server to confirm your table QR code, or continue for takeaway.
+              </p>
             </div>
           </div>
-        ) : (
+        )}
+
+        {bundle && !bundle.settings.is_accepting_orders && (
+          <div className="mb-6 flex items-center gap-3 rounded-2xl border border-[#F3DFB1] bg-[#FEF7E6] p-4 text-sm text-[#8A5A10]">
+            <AlertCircle className="h-5 w-5 shrink-0" />
+            <span>The kitchen is temporarily paused for new online orders. You can still browse the menu.</span>
+          </div>
+        )}
+
+        {error && (
+          <div className="rounded-2xl border border-[#F3CACA] bg-[#FDF1F1] p-6 text-center text-sm text-[#9F2B2B]">
+            {error}
+          </div>
+        )}
+
+        {loading && <MenuSkeletonGrid />}
+
+        {!loading && !error && bundle && (
           <>
-            {/* Editorial Section Header + Search */}
-            <div className="flex flex-col gap-4 border-b border-[#2D2A2E] pb-5 md:flex-row md:items-end md:justify-between">
-              <div>
-                <h2 className="font-display text-2xl font-semibold text-[#F5F0E8] sm:text-3xl">
-                  Tonight&apos;s Menu
-                </h2>
-                <p className="mt-1 text-sm text-[#AAA4A0]">
-                  {filteredItems.length} {filteredItems.length === 1 ? 'dish' : 'dishes'} available
-                  {bundle?.categories ? ` across ${bundle.categories.length} sections` : ''}
+            {/* Search & Category Tabs */}
+            <div className="mb-8 flex flex-col gap-4 border-b border-[#E5EDE3] pb-5">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="relative w-full max-w-md">
+                  <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#747B74]" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Search dishes, karahi, BBQ, biryani..."
+                    className="w-full rounded-xl border border-[#E5EDE3] bg-[#F3F8F1]/50 py-2.5 pl-10 pr-4 text-sm text-[#252A25] placeholder:text-[#747B74] transition focus:border-[#548B55] focus:bg-[#FFFFFF] focus:outline-none focus:ring-2 focus:ring-[#548B55]/15"
+                  />
+                </div>
+                <p className="text-xs font-medium text-[#747B74]">
+                  {filteredItems.length} dish{filteredItems.length === 1 ? '' : 'es'} available
                 </p>
               </div>
 
-              <div className="relative w-full md:w-80">
-                <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#7D7672]" />
-                <input
-                  type="search"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search karahi, biryani, tikka..."
-                  aria-label="Search menu items"
-                  className="ring-accent min-h-[44px] w-full rounded-lg border border-[#2D2A2E] bg-[#1C1B1D] pl-10 pr-9 text-sm text-[#F5F0E8] placeholder:text-[#7D7672] focus:outline-none"
-                />
-                {searchQuery && (
-                  <button
-                    type="button"
-                    onClick={() => setSearchQuery('')}
-                    aria-label="Clear search"
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-[#7D7672] hover:text-[#F5F0E8]"
-                  >
-                    <X className="h-4 w-4" />
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {tableParam && !bundle?.activeTable && (
-              <p className="mt-4 text-xs font-medium text-[#C58B68]">
-                Table code “{tableParam}” is not active. You can still place a takeaway order.
-              </p>
-            )}
-
-            {/* Editorial Underline Category Navigation */}
-            <div
-              role="tablist"
-              aria-label="Menu categories"
-              className="no-scrollbar -mx-4 mt-4 flex items-center gap-6 overflow-x-auto border-b border-[#2D2A2E] px-4 sm:mx-0 sm:px-0"
-            >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={selectedCategory === 'all'}
-                onClick={() => setSelectedCategory('all')}
-                className={`relative shrink-0 pb-3 text-sm transition-colors whitespace-nowrap ${
-                  selectedCategory === 'all'
-                    ? 'font-semibold text-[#F5F0E8] after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-[#C58B68]'
-                    : 'font-medium text-[#AAA4A0] hover:text-[#F5F0E8]'
-                }`}
-              >
-                All Courses
-              </button>
-              {(bundle?.categories || []).map((cat) => (
+              <div className="no-scrollbar flex items-center gap-6 overflow-x-auto pt-1">
                 <button
-                  key={cat.id}
                   type="button"
-                  role="tab"
-                  aria-selected={selectedCategory === cat.id}
-                  onClick={() => setSelectedCategory(cat.id)}
-                  className={`relative shrink-0 pb-3 text-sm transition-colors whitespace-nowrap ${
-                    selectedCategory === cat.id
-                      ? 'font-semibold text-[#F5F0E8] after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-[#C58B68]'
-                      : 'font-medium text-[#AAA4A0] hover:text-[#F5F0E8]'
+                  onClick={() => setActiveCategoryId('all')}
+                  className={`shrink-0 border-b-2 pb-2 text-sm font-medium transition ${
+                    activeCategoryId === 'all'
+                      ? 'border-[#548B55] text-[#244B32]'
+                      : 'border-transparent text-[#747B74] hover:text-[#252A25]'
                   }`}
                 >
-                  {cat.name}
+                  All Dishes
                 </button>
-              ))}
+                {bundle.categories.map((cat) => (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => setActiveCategoryId(cat.id)}
+                    className={`shrink-0 border-b-2 pb-2 text-sm font-medium transition ${
+                      activeCategoryId === cat.id
+                        ? 'border-[#548B55] text-[#244B32]'
+                        : 'border-transparent text-[#747B74] hover:text-[#252A25]'
+                    }`}
+                  >
+                    {cat.name}
+                  </button>
+                ))}
+              </div>
             </div>
 
-            {bundle && !bundle.settings.is_accepting_orders && (
-              <div className="mt-5 rounded-lg border border-[#C58B68]/40 bg-[#C58B68]/10 px-4 py-3 text-sm text-[#F5F0E8]">
-                Online ordering is temporarily paused. You can browse our full menu and order with your server.
-              </div>
-            )}
-
-            {/* 3-Column Editorial Menu Gallery */}
-            <div className="mt-8">
-              {filteredItems.length === 0 ? (
-                <div className="rounded-xl border border-[#2D2A2E] bg-[#1C1B1D] px-6 py-14 text-center">
-                  <h2 className="font-display text-2xl font-semibold text-[#F5F0E8]">
-                    No dishes found
+            {/* Popular Section */}
+            {activeCategoryId === 'all' && !searchQuery.trim() && popularItems.length > 0 && (
+              <section className="mb-12">
+                <div className="mb-5 flex items-center gap-2">
+                  <Star className="h-4.5 w-4.5 fill-[#548B55] text-[#548B55]" />
+                  <h2 className="font-heading text-xl font-semibold text-[#252A25]">
+                    Guest Favorites
                   </h2>
-                  <p className="mt-1.5 text-sm text-[#AAA4A0]">
-                    Try a different search term or browse all sections.
-                  </p>
-                  {(searchQuery || selectedCategory !== 'all') && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSearchQuery('');
-                        setSelectedCategory('all');
-                      }}
-                      className="bg-accent mt-5 min-h-[42px] rounded-lg px-5 py-2 text-sm font-semibold text-accent-ink"
-                    >
-                      Show All Dishes
-                    </button>
-                  )}
                 </div>
-              ) : (
-                <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
-                  {filteredItems.map((item) => {
-                    const cat = categoryMap.get(item.category_id);
-                    const hasRequired = (item.options_json || []).some((g) => g.required);
-                    const simpleEntry = !hasRequired ? simpleCartEntryByItemId.get(item.id) : undefined;
-
-                    return (
-                      <article
-                        key={item.id}
-                        onClick={() => setActiveItem(item)}
-                        className={`group flex cursor-pointer flex-col overflow-hidden rounded-lg border border-[#2D2A2E] bg-[#1C1B1D] transition-all duration-200 hover:-translate-y-0.5 hover:border-[#3F393D] ${
-                          item.is_available ? '' : 'opacity-65'
-                        }`}
+                <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+                  {popularItems.map((item) => (
+                    <article
+                      key={`pop-${item.id}`}
+                      className="group flex flex-col overflow-hidden rounded-2xl border border-[#E5EDE3] bg-[#FFFFFF] transition hover:border-[#C8DFC6] hover:shadow-md"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setSelectedItem(item)}
+                        className="relative aspect-[4/3] w-full overflow-hidden bg-[#F3F8F1] text-left"
                       >
-                        <div className="relative aspect-[4/3] w-full overflow-hidden bg-[#111112]">
-                          <FoodImage
-                            src={item.image_url}
-                            alt={item.name}
-                            categoryHint={cat?.slug}
-                            className="h-full w-full transition-transform duration-300 group-hover:scale-[1.03]"
-                          />
-                        </div>
-
-                        <div className="flex flex-1 flex-col p-5">
-                          <div className="flex items-center gap-1.5 text-xs text-[#AAA4A0]">
-                            <span>{cat?.name || 'Specialty'}</span>
-                            {item.is_popular && (
-                              <>
-                                <span aria-hidden="true">·</span>
-                                <span className="font-medium text-[#C58B68]">Signature</span>
-                              </>
-                            )}
-                            {!item.is_available && (
-                              <>
-                                <span aria-hidden="true">·</span>
-                                <span className="font-medium text-rose-300">Unavailable</span>
-                              </>
-                            )}
-                          </div>
-
-                          <h3 className="mt-1.5 font-display text-xl font-semibold leading-snug text-[#F5F0E8]">
+                        <FoodImage
+                          src={item.image_url}
+                          alt={item.name}
+                          className="h-full w-full transition duration-300 group-hover:scale-[1.03]"
+                        />
+                      </button>
+                      <div className="flex flex-1 flex-col p-4">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedItem(item)}
+                          className="text-left"
+                        >
+                          <h3 className="font-heading text-base font-semibold text-[#252A25] transition group-hover:text-[#244B32]">
                             {item.name}
                           </h3>
+                        </button>
+                        {item.description && (
+                          <p className="mt-1 line-clamp-2 flex-1 text-xs leading-relaxed text-[#747B74]">
+                            {item.description}
+                          </p>
+                        )}
+                        <div className="mt-4 flex items-center justify-between border-t border-[#F0F4EE] pt-3">
+                          <span className="text-sm font-semibold tabular-nums text-[#244B32]">
+                            {formatPKR(item.price)}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleQuickAdd(item)}
+                            className="btn-accent inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-medium"
+                          >
+                            <Plus className="h-3.5 w-3.5" />
+                            Add
+                          </button>
+                        </div>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              </section>
+            )}
 
-                          {item.description && (
-                            <p className="mt-2 line-clamp-2 flex-1 text-sm leading-relaxed text-[#AAA4A0]">
-                              {item.description}
-                            </p>
-                          )}
+            {/* Category Sections */}
+            {groupedByCategory.length === 0 ? (
+              <div className="rounded-2xl border border-[#E5EDE3] bg-[#F3F8F1]/60 p-12 text-center">
+                <p className="font-heading text-base font-semibold text-[#252A25]">
+                  No dishes matched your search
+                </p>
+                <p className="mt-1 text-sm text-[#747B74]">
+                  Try clearing your search or choosing another category.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-12">
+                {groupedByCategory.map(({ category, items }) => (
+                  <section key={category.id}>
+                    <div className="mb-5">
+                      <h2 className="font-heading text-xl font-semibold text-[#252A25]">
+                        {category.name}
+                      </h2>
+                      {category.description && (
+                        <p className="mt-0.5 text-sm text-[#747B74]">{category.description}</p>
+                      )}
+                    </div>
 
-                          <div className="mt-5 flex items-center justify-between gap-3 border-t border-[#2D2A2E] pt-4">
-                            <span className="font-mono text-base font-semibold text-[#C58B68] tabular-nums">
-                              {formatPKR(item.price)}
-                            </span>
+                    <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+                      {items.map((item) => (
+                        <article
+                          key={item.id}
+                          className={`group flex flex-col overflow-hidden rounded-2xl border border-[#E5EDE3] bg-[#FFFFFF] transition ${
+                            item.is_available
+                              ? 'hover:border-[#C8DFC6] hover:shadow-md'
+                              : 'opacity-70'
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => setSelectedItem(item)}
+                            className="relative aspect-[4/3] w-full overflow-hidden bg-[#F3F8F1] text-left"
+                          >
+                            <FoodImage
+                              src={item.image_url}
+                              alt={item.name}
+                              className={`h-full w-full transition duration-300 ${
+                                item.is_available ? 'group-hover:scale-[1.03]' : 'grayscale'
+                              }`}
+                            />
+                            {!item.is_available && (
+                              <span className="absolute right-3 top-3 rounded-lg bg-[#FFFFFF]/95 px-2.5 py-1 text-xs font-medium text-[#9F2B2B] shadow-sm">
+                                Sold Out
+                              </span>
+                            )}
+                          </button>
 
-                            {simpleEntry && item.is_available ? (
-                              <div
-                                className="inline-flex items-center rounded-lg border border-[#C58B68]/45 bg-[#111112]"
-                                onClick={(e) => e.stopPropagation()}
-                              >
-                                <button
-                                  type="button"
-                                  onClick={() => updateQuantity(simpleEntry.cartKey, simpleEntry.quantity - 1)}
-                                  aria-label={`Decrease quantity of ${item.name}`}
-                                  className="flex h-9 w-9 items-center justify-center text-[#F5F0E8] transition-colors hover:text-[#C58B68]"
-                                >
-                                  <Minus className="h-3.5 w-3.5" />
-                                </button>
-                                <span className="w-7 text-center font-mono text-xs font-semibold text-[#F5F0E8] tabular-nums">
-                                  {simpleEntry.quantity}
-                                </span>
-                                <button
-                                  type="button"
-                                  onClick={() => updateQuantity(simpleEntry.cartKey, simpleEntry.quantity + 1)}
-                                  aria-label={`Increase quantity of ${item.name}`}
-                                  className="flex h-9 w-9 items-center justify-center text-[#F5F0E8] transition-colors hover:text-[#C58B68]"
-                                >
-                                  <Plus className="h-3.5 w-3.5" />
-                                </button>
-                              </div>
-                            ) : (
+                          <div className="flex flex-1 flex-col p-4">
+                            <button
+                              type="button"
+                              onClick={() => setSelectedItem(item)}
+                              className="text-left"
+                            >
+                              <h3 className="font-heading text-base font-semibold text-[#252A25] transition group-hover:text-[#244B32]">
+                                {item.name}
+                              </h3>
+                            </button>
+                            {item.description && (
+                              <p className="mt-1 line-clamp-2 flex-1 text-xs leading-relaxed text-[#747B74]">
+                                {item.description}
+                              </p>
+                            )}
+                            <div className="mt-4 flex items-center justify-between border-t border-[#F0F4EE] pt-3">
+                              <span className="text-sm font-semibold tabular-nums text-[#244B32]">
+                                {formatPKR(item.price)}
+                              </span>
                               <button
                                 type="button"
                                 disabled={!item.is_available}
-                                onClick={(e) => handleQuickAdd(e, item)}
-                                className="bg-accent inline-flex min-h-[38px] items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold text-accent-ink transition-colors disabled:cursor-not-allowed disabled:opacity-40 whitespace-nowrap"
+                                onClick={() => handleQuickAdd(item)}
+                                className="btn-accent inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-medium"
                               >
-                                {item.is_available ? (
-                                  <>
-                                    <Plus className="h-3.5 w-3.5 stroke-[2.25]" />
-                                    <span>{hasRequired ? 'Select' : 'Add'}</span>
-                                  </>
-                                ) : (
-                                  'Sold Out'
-                                )}
+                                <Plus className="h-3.5 w-3.5" />
+                                {item.is_available
+                                  ? item.options_json?.length > 0
+                                    ? 'Options'
+                                    : 'Add'
+                                  : 'Unavailable'}
                               </button>
-                            )}
+                            </div>
                           </div>
-                        </div>
-                      </article>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
+                        </article>
+                      ))}
+                    </div>
+                  </section>
+                ))}
+              </div>
+            )}
           </>
         )}
       </main>
 
-      {/* Editorial Footer */}
-      <footer className="mx-auto mt-16 max-w-6xl border-t border-[#2D2A2E] px-4 py-7 text-xs text-[#7D7672] sm:px-6">
-        <div className="flex flex-col items-center justify-between gap-3 sm:flex-row">
-          <span className="font-medium">
-            © {new Date().getFullYear()} {restaurantName} · Prices in Pakistani Rupees (PKR)
-          </span>
-          <div className="flex items-center gap-6">
-            <Link to="/track" className="transition-colors hover:text-[#F5F0E8]">
-              Track Order
+      {/* Subtle Fresh Footer with Optional Public Google Review Link */}
+      <footer className="border-t border-[#E5EDE3] bg-[#F3F8F1]/60 py-8">
+        <div className="mx-auto flex max-w-6xl flex-col items-start justify-between gap-4 px-4 sm:flex-row sm:items-center sm:px-6">
+          <div>
+            <p className="font-heading text-sm font-semibold text-[#252A25]">
+              {bundle?.settings?.restaurant_name || branding.restaurantName}
+            </p>
+            <p className="mt-0.5 text-xs text-[#747B74]">
+              {bundle?.settings?.address || branding.address}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-3 text-xs">
+            <Link to="/track" className="font-medium text-[#548B55] hover:text-[#244B32]">
+              Track an Order
             </Link>
-            <Link to="/login" className="transition-colors hover:text-[#F5F0E8]">
-              Staff Portal
-            </Link>
-            <Link to="/setup" className="transition-colors hover:text-[#F5F0E8]">
-              Setup Guide
-            </Link>
+            {branding.googleReviewUrl && (
+              <a
+                href={branding.googleReviewUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[#D5E6D2] bg-[#FFFFFF] px-3 py-1.5 font-medium text-[#244B32] transition hover:bg-[#F3F8F1]"
+              >
+                Review us on Google
+                <ExternalLink className="h-3 w-3" />
+              </a>
+            )}
           </div>
         </div>
       </footer>
 
-      {/* Floating Bottom-Center Order Dock */}
-      {itemCount > 0 && !cartOpen && (
-        <div
-          className={`no-print fixed bottom-4 left-1/2 z-30 w-[calc(100%-2rem)] max-w-md -translate-x-1/2 sm:bottom-6 ${
-            cartBump ? 'animate-cart-bump' : ''
-          }`}
-        >
+      {/* Mobile Floating Cart Bar */}
+      {itemCount > 0 && (
+        <div className="print:hidden fixed inset-x-4 bottom-4 z-30 mx-auto max-w-md sm:hidden">
           <button
             type="button"
             onClick={() => setCartOpen(true)}
-            aria-label={`View order with ${itemCount} items totaling ${formatPKR(subtotal)}`}
-            className="flex min-h-[58px] w-full items-center justify-between gap-3 rounded-xl border border-[#C58B68]/40 bg-[#1C1B1D]/96 px-4 py-3 text-left shadow-2xl shadow-black/80 backdrop-blur-md transition-colors hover:border-[#C58B68]/70"
+            className="btn-accent flex w-full items-center justify-between rounded-2xl px-5 py-3.5 text-sm font-medium shadow-lg"
           >
-            <div className="flex min-w-0 items-center gap-3">
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-[#C58B68]/30 bg-[#7A263A]/25 text-[#C58B68]">
-                <ShoppingBag className="h-4 w-4" />
-              </span>
-              <div className="min-w-0">
-                <p className="text-xs font-medium text-[#AAA4A0] tabular-nums">
-                  {itemCount} {itemCount === 1 ? 'dish' : 'dishes'} selected
-                </p>
-                <p className="font-mono text-sm font-semibold text-[#F5F0E8] tabular-nums">
-                  {formatPKR(subtotal)}
-                </p>
-              </div>
-            </div>
-            <span className="bg-accent shrink-0 rounded-lg px-4 py-2 text-xs font-semibold text-accent-ink whitespace-nowrap">
-              Review Order
+            <span className="inline-flex items-center gap-2">
+              <ShoppingBag className="h-4.5 w-4.5" />
+              View Cart ({itemCount})
             </span>
+            <span className="tabular-nums font-semibold">{formatPKR(subtotal)}</span>
           </button>
         </div>
       )}
 
-      <ItemDetailsModal
-        item={activeItem}
-        categorySlug={activeItem ? categoryMap.get(activeItem.category_id)?.slug : undefined}
-        onClose={() => setActiveItem(null)}
-        onAddToCart={handleAddFromModal}
-      />
-
       <CartDrawer
         open={cartOpen}
         onClose={() => setCartOpen(false)}
-        settings={bundle?.settings}
+        taxPercent={bundle?.settings?.tax_percent || 0}
+        serviceChargePercent={bundle?.settings?.service_charge_percent || 0}
+        isAcceptingOrders={bundle?.settings?.is_accepting_orders !== false}
+      />
+
+      <ItemDetailsModal
+        item={selectedItem}
+        onClose={() => setSelectedItem(null)}
+        onAdd={handleModalAdd}
       />
     </div>
   );

@@ -21,6 +21,10 @@ import { MenuManagementPage } from './pages/staff/MenuManagementPage';
 import { CategoriesPage } from './pages/staff/CategoriesPage';
 import { TablesPage } from './pages/staff/TablesPage';
 import { CustomersPage } from './pages/staff/CustomersPage';
+import { WaiterCallsPage } from './pages/staff/WaiterCallsPage';
+import { PaymentsPage } from './pages/staff/PaymentsPage';
+import { ReviewsPage } from './pages/staff/ReviewsPage';
+import { DatabaseSetupPage } from './pages/staff/DatabaseSetupPage';
 import { SettingsPage } from './pages/staff/SettingsPage';
 import { DEFAULT_RESTAURANT_SLUG } from './lib/format';
 
@@ -39,8 +43,10 @@ export default function App() {
               <Routes>
                 {/* Public Customer Routes */}
                 <Route path="/" element={<RootRedirect />} />
+                <Route path="/menu/:slug" element={<MenuPage />} />
                 <Route path="/menu/karachi-foods" element={<MenuPage />} />
                 <Route path="/checkout" element={<CheckoutPage />} />
+                <Route path="/order-confirmation/:trackingCode" element={<OrderConfirmationPage />} />
                 <Route path="/order-confirmation" element={<OrderConfirmationPage />} />
                 <Route path="/track" element={<TrackOrderPage />} />
                 <Route path="/setup" element={<SetupGuidePage />} />
@@ -74,6 +80,30 @@ export default function App() {
                   }
                 />
                 <Route
+                  path="/waiter-calls"
+                  element={
+                    <ProtectedRoute>
+                      <WaiterCallsPage />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/payments"
+                  element={
+                    <ProtectedRoute requireAdmin>
+                      <PaymentsPage />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/reviews"
+                  element={
+                    <ProtectedRoute>
+                      <ReviewsPage />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
                   path="/menu-management"
                   element={
                     <ProtectedRoute>
@@ -102,6 +132,14 @@ export default function App() {
                   element={
                     <ProtectedRoute requireAdmin>
                       <CustomersPage />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/database-setup"
+                  element={
+                    <ProtectedRoute requireAdmin>
+                      <DatabaseSetupPage />
                     </ProtectedRoute>
                   }
                 />

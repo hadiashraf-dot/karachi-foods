@@ -1,97 +1,95 @@
-import { ShoppingBag, Search } from 'lucide-react';
+import React from 'react';
 import { Link } from 'react-router-dom';
+import { ShoppingBag, Search, MapPin, ShieldCheck } from 'lucide-react';
 import { useCart } from '../../context/CartContext';
 import { useBranding } from '../../context/BrandingContext';
 import { DEFAULT_RESTAURANT_SLUG } from '../../lib/format';
-import { sanitizeImageUrl } from '../../lib/validation';
 
 interface CustomerHeaderProps {
   restaurantName?: string;
+  tableCode?: string | null;
   logoUrl?: string | null;
-  onOpenCart?: () => void;
-  showCartButton?: boolean;
+  onOpenCart: () => void;
 }
 
 export function CustomerHeader({
   restaurantName,
+  tableCode,
   logoUrl,
   onOpenCart,
-  showCartButton = true,
 }: CustomerHeaderProps) {
-  const { itemCount, tableCode } = useCart();
+  const { itemCount } = useCart();
   const { branding } = useBranding();
 
-  const effectiveName = (restaurantName || branding.restaurantName).trim() || 'Restaurant';
-  const safeLogo = sanitizeImageUrl(logoUrl !== undefined ? logoUrl : branding.logoUrl);
-  const menuHref = tableCode
-    ? `/menu/${DEFAULT_RESTAURANT_SLUG}?table=${encodeURIComponent(tableCode)}`
-    : `/menu/${DEFAULT_RESTAURANT_SLUG}`;
+  const displayName = restaurantName || branding.restaurantName;
+  const displayLogo = logoUrl !== undefined ? logoUrl : branding.logoUrl;
 
   return (
-    <header className="no-print sticky top-0 z-30 border-b border-[#2D2A2E] bg-[#111112]/92 backdrop-blur-md">
-      <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-8 px-4 sm:px-6">
-        {/* Zone 1: Single-line Editorial Brand Mark */}
+    <header className="print:hidden sticky top-0 z-30 border-b border-[#E5EDE3] bg-[#FFFFFF]/95 backdrop-blur-md">
+      <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
         <Link
-          to={menuHref}
-          className="flex min-w-0 shrink-0 items-center gap-2.5 text-[#F5F0E8] whitespace-nowrap"
+          to={`/menu/${DEFAULT_RESTAURANT_SLUG}${tableCode ? `?table=${encodeURIComponent(tableCode)}` : ''}`}
+          className="flex min-w-0 items-center gap-3"
         >
-          {safeLogo && (
+          {displayLogo ? (
             <img
-              src={safeLogo}
-              alt={effectiveName}
-              referrerPolicy="no-referrer"
-              className="h-8 w-8 shrink-0 rounded-md border border-[#3F393D] object-cover"
+              src={displayLogo}
+              alt={displayName}
+              className="h-9 w-9 shrink-0 rounded-xl border border-[#E5EDE3] bg-[#F3F8F1] object-cover"
             />
+          ) : (
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#244B32] font-heading text-base font-semibold text-white">
+              {(displayName || 'K').slice(0, 1).toUpperCase()}
+            </div>
           )}
-          <span className="max-w-[190px] truncate font-display text-lg font-semibold tracking-tight text-[#F5F0E8] sm:max-w-[260px] sm:text-xl">
-            {effectiveName}
-          </span>
+          <div className="min-w-0">
+            <p className="truncate font-heading text-base font-semibold text-[#252A25]">
+              {displayName}
+            </p>
+            {tableCode ? (
+              <p className="flex items-center gap-1 text-[11px] font-medium text-[#548B55]">
+                <MapPin className="h-3 w-3" />
+                Table {tableCode}
+              </p>
+            ) : (
+              <p className="hidden text-[11px] text-[#747B74] sm:block">
+                Fresh Dine-In &amp; Takeaway
+              </p>
+            )}
+          </div>
         </Link>
 
-        {/* Zone 2: Clean Typography Nav Links */}
-        <nav className="hidden items-center gap-7 text-sm font-medium text-[#AAA4A0] sm:flex">
-          <Link
-            to={menuHref}
-            className="shrink-0 whitespace-nowrap transition-colors hover:text-[#F5F0E8]"
-          >
-            Menu
-          </Link>
+        <nav className="flex shrink-0 items-center gap-2 sm:gap-2.5">
           <Link
             to="/track"
-            className="shrink-0 whitespace-nowrap transition-colors hover:text-[#F5F0E8]"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[#E5EDE3] bg-[#FFFFFF] px-3 py-2 text-xs font-medium whitespace-nowrap text-[#252A25] transition hover:bg-[#F3F8F1]"
           >
-            Track Order
+            <Search className="h-3.5 w-3.5 text-[#548B55]" />
+            <span>Track Order</span>
           </Link>
+
+          <Link
+            to="/login"
+            className="hidden items-center gap-1.5 rounded-xl border border-[#E5EDE3] bg-[#FFFFFF] px-3 py-2 text-xs font-medium whitespace-nowrap text-[#5C635C] transition hover:bg-[#F3F8F1] hover:text-[#252A25] sm:inline-flex"
+            title="Staff Portal"
+          >
+            <ShieldCheck className="h-3.5 w-3.5 text-[#548B55]" />
+            <span>Staff</span>
+          </Link>
+
+          <button
+            type="button"
+            onClick={onOpenCart}
+            className="btn-accent relative inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-medium whitespace-nowrap shadow-sm sm:px-4 sm:text-sm"
+            aria-label={`Open cart with ${itemCount} items`}
+          >
+            <ShoppingBag className="h-4 w-4" />
+            <span className="hidden sm:inline">Cart</span>
+            <span className="flex h-5 min-w-[20px] items-center justify-center rounded-md bg-[#FFFFFF]/20 px-1 text-[11px] font-semibold tabular-nums">
+              {itemCount}
+            </span>
+          </button>
         </nav>
-
-        {/* Zone 3: Single Primary Action */}
-        <div className="flex shrink-0 items-center gap-2">
-          <Link
-            to="/track"
-            aria-label="Track Order"
-            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg px-2.5 text-sm font-medium text-[#AAA4A0] transition-colors hover:text-[#F5F0E8] sm:hidden whitespace-nowrap"
-          >
-            <Search className="h-4 w-4" />
-            <span>Track</span>
-          </Link>
-
-          {showCartButton && onOpenCart && (
-            <button
-              type="button"
-              onClick={onOpenCart}
-              aria-label={`Open shopping cart with ${itemCount} items`}
-              className="bg-accent inline-flex min-h-[40px] shrink-0 items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold text-accent-ink transition-colors whitespace-nowrap"
-            >
-              <ShoppingBag className="h-4 w-4" />
-              <span>Order</span>
-              {itemCount > 0 && (
-                <span className="font-mono text-xs font-semibold text-[#F5F0E8]/90 tabular-nums">
-                  ({itemCount})
-                </span>
-              )}
-            </button>
-          )}
-        </div>
       </div>
     </header>
   );

@@ -1,237 +1,358 @@
-import { useState } from 'react';
-import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
+import React, { useEffect, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
-  LayoutDashboard,
+  BellRing,
   ChefHat,
-  UtensilsCrossed,
-  FolderKanban,
-  QrCode,
-  Users,
-  Settings,
+  CreditCard,
+  Database,
+  ExternalLink,
+  FolderTree,
+  LayoutDashboard,
   LogOut,
   Menu,
+  MessageSquareHeart,
+  MessageSquareText,
+  QrCode,
+  Settings,
+  UtensilsCrossed,
+  Volume2,
+  VolumeX,
   X,
-  ExternalLink,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useBranding } from '../../context/BrandingContext';
+import { useToast } from '../../context/ToastContext';
+import { signOutStaff } from '../../services/staffService';
+import { fetchWaiterCalls, subscribeToWaiterCalls } from '../../services/featureService';
 import { DEFAULT_RESTAURANT_SLUG } from '../../lib/format';
+import type { WaiterCall } from '../../types/database';
 
-const NAV_ITEMS: Array<{
-  to: string;
-  label: string;
-  icon: typeof LayoutDashboard;
-  matchAlso?: string[];
-  adminOnly?: boolean;
-}> = [
-  { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
-  { to: '/kitchen', label: 'Kitchen Display', icon: ChefHat, matchAlso: ['/orders'] },
-  { to: '/customers', label: 'Customers & Marketing', icon: Users, adminOnly: true },
-  { to: '/menu-management', label: 'Menu Items', icon: UtensilsCrossed },
-  { to: '/categories', label: 'Categories', icon: FolderKanban },
-  { to: '/tables', label: 'Tables & QR', icon: QrCode },
-  { to: '/settings', label: 'Settings', icon: Settings },
-];
-
-export function StaffLayout({
-  title,
-  subtitle,
-  actions,
-  fullWidth = false,
-  children,
-}: {
+interface StaffLayoutProps {
   title: string;
   subtitle?: string;
   actions?: React.ReactNode;
-  fullWidth?: boolean;
   children: React.ReactNode;
-}) {
-  const [mobileOpen, setMobileOpen] = useState(false);
-  const { profile, isAdmin, signOut } = useAuth();
-  const { branding } = useBranding();
-  const navigate = useNavigate();
-  const location = useLocation();
+}
 
-  const handleLogout = async () => {
-    await signOut();
-    navigate('/login');
+function playWaiterChime() {
+  try {
+    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(660, ctx.currentTime);
+    osc.frequency.setValueAtTime(880, ctx.currentTime + 0.14);
+    gain.gain.setValueAtTime(0.08, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.45);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.46);
+  } catch {
+    // Browser autoplay policy may block audio until first user click
+  }
+}
+
+export function StaffLayout({ title, subtitle, actions, children }: StaffLayoutProps) {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const { profile, isAdmin } = useAuth();
+  const { branding } = useBranding();
+  const { showToast } = useToast();
+
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [pendingCalls, setPendingCalls] = useState<WaiterCall[]>([]);
+  const [latestAlert, setLatestAlert] = useState<WaiterCall | null>(null);
+  const [muted, setMuted] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('kf_waiter_muted') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const mutedRef = useRef(muted);
+  mutedRef.current = muted;
+
+  const toggleMute = () => {
+    setMuted((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem('kf_waiter_muted', next ? '1' : '0');
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
   };
 
-  const initials =
-    branding.restaurantName
-      .trim()
-      .split(/\s+/)
-      .slice(0, 2)
-      .map((p) => p[0] || '')
-      .join('')
-      .toUpperCase() || 'KF';
+  useEffect(() => {
+    if (!profile?.restaurant_id) return;
+    let active = true;
+    const refreshCalls = async () => {
+      try {
+        const res = await fetchWaiterCalls(profile.restaurant_id, 50);
+        if (!active || !res.supported) return;
+        setPendingCalls(res.calls.filter((c) => c.status === 'pending'));
+      } catch {
+        // Keep layout resilient if migration hasn't been applied yet
+      }
+    };
+    void refreshCalls();
 
-  const visibleNavItems = NAV_ITEMS.filter((item) => !item.adminOnly || isAdmin);
+    const unsub = subscribeToWaiterCalls(
+      profile.restaurant_id,
+      (call) => {
+        setPendingCalls((prev) =>
+          prev.some((c) => c.id === call.id) ? prev : [call, ...prev]
+        );
+        setLatestAlert(call);
+        if (!mutedRef.current) {
+          playWaiterChime();
+        }
+        showToast(`Table ${call.table_code_snapshot} — Waiter requested`, 'info');
+      },
+      () => {
+        void refreshCalls();
+      }
+    );
+
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, [profile?.restaurant_id, showToast]);
+
+  const handleSignOut = async () => {
+    await signOutStaff();
+    navigate('/login', { replace: true });
+  };
+
+  const navItems: Array<{
+    label: string;
+    to: string;
+    icon: React.ComponentType<{ className?: string }>;
+    adminOnly?: boolean;
+    badge?: number;
+  }> = [
+    { label: 'Dashboard', to: '/dashboard', icon: LayoutDashboard },
+    { label: 'Kitchen Display', to: '/kitchen', icon: ChefHat },
+    {
+      label: 'Waiter Calls',
+      to: '/waiter-calls',
+      icon: BellRing,
+      badge: pendingCalls.length > 0 ? pendingCalls.length : undefined,
+    },
+    { label: 'Payments', to: '/payments', icon: CreditCard, adminOnly: true },
+    { label: 'Menu Items', to: '/menu-management', icon: UtensilsCrossed },
+    { label: 'Categories', to: '/categories', icon: FolderTree },
+    { label: 'Tables & QR', to: '/tables', icon: QrCode },
+    { label: 'Reviews', to: '/reviews', icon: MessageSquareHeart },
+    { label: 'Customers & Marketing', to: '/customers', icon: MessageSquareText, adminOnly: true },
+    { label: 'Database Setup', to: '/database-setup', icon: Database, adminOnly: true },
+    { label: 'Settings', to: '/settings', icon: Settings },
+  ].filter((item) => !item.adminOnly || isAdmin);
+
+  const isActive = (path: string) =>
+    location.pathname === path || (path === '/kitchen' && location.pathname === '/orders');
 
   const sidebarContent = (
-    <div className="flex h-full flex-col bg-[#161517]">
-      {/* Brand Header */}
-      <div className="flex h-20 items-center justify-between gap-2 border-b border-[#2D2A2E] px-5">
-        <Link
-          to="/dashboard"
-          onClick={() => setMobileOpen(false)}
-          className="flex min-w-0 items-center gap-3"
-        >
+    <div className="flex h-full flex-col bg-[#F3F8F1]">
+      {/* Brand */}
+      <div className="flex h-16 items-center justify-between border-b border-[#E5EDE3] px-5">
+        <Link to="/dashboard" className="flex min-w-0 items-center gap-3">
           {branding.logoUrl ? (
             <img
               src={branding.logoUrl}
               alt={branding.restaurantName}
-              referrerPolicy="no-referrer"
-              className="h-10 w-10 shrink-0 rounded-lg border border-[#3F393D] object-cover"
+              className="h-9 w-9 shrink-0 rounded-xl border border-[#DCE8D9] bg-[#FFFFFF] object-cover"
             />
           ) : (
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-[#C58B68]/40 bg-[#7A263A] font-display text-sm font-semibold tracking-wider text-[#F5F0E8]">
-              {initials}
-            </span>
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#244B32] font-heading text-base font-semibold text-white">
+              {(branding.restaurantName || 'K').slice(0, 1).toUpperCase()}
+            </div>
           )}
           <div className="min-w-0">
-            <p className="truncate font-display text-base font-semibold leading-tight text-[#F5F0E8]">
+            <p className="truncate font-heading text-sm font-semibold text-[#252A25]">
               {branding.restaurantName}
             </p>
-            <p className="mt-0.5 truncate text-[11px] font-medium tracking-wide text-[#C58B68]">
-              House Operations
-            </p>
+            <p className="truncate text-[11px] text-[#747B74]">Restaurant Console</p>
           </div>
         </Link>
         <button
           type="button"
-          onClick={() => setMobileOpen(false)}
-          aria-label="Close navigation menu"
-          className="rounded-lg p-1.5 text-[#AAA4A0] hover:bg-[#242225] hover:text-[#F5F0E8] lg:hidden"
+          onClick={() => setSidebarOpen(false)}
+          className="rounded-lg p-1.5 text-[#747B74] hover:bg-[#E5EDE3] lg:hidden"
+          aria-label="Close navigation"
         >
-          <X className="h-5 w-5" />
+          <X className="h-4.5 w-4.5" />
         </button>
       </div>
 
       {/* Navigation */}
-      <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-5" aria-label="Staff navigation">
-        {visibleNavItems.map(({ to, label, icon: Icon, matchAlso }) => {
-          const forceActive = matchAlso?.some((alt) => location.pathname.startsWith(alt));
+      <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-4">
+        {navItems.map((item) => {
+          const Icon = item.icon;
+          const active = isActive(item.to);
           return (
-            <NavLink
-              key={to}
-              to={to}
-              onClick={() => setMobileOpen(false)}
-              className={({ isActive }) => {
-                const active = isActive || forceActive;
-                return `group flex min-h-[44px] items-center gap-3 rounded-lg px-3.5 text-sm transition-colors whitespace-nowrap ${
-                  active
-                    ? 'bg-accent font-semibold text-accent-ink shadow-sm shadow-black/30'
-                    : 'font-medium text-[#AAA4A0] hover:bg-[#242225] hover:text-[#F5F0E8]'
-                }`;
-              }}
+            <Link
+              key={item.to}
+              to={item.to}
+              onClick={() => setSidebarOpen(false)}
+              className={`flex items-center justify-between gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium transition ${
+                active
+                  ? 'bg-[#FFFFFF] text-[#244B32] shadow-xs ring-1 ring-[#D5E6D2]'
+                  : 'text-[#525A52] hover:bg-[#E8F1E5] hover:text-[#252A25]'
+              }`}
             >
-              {({ isActive }) => {
-                const active = isActive || forceActive;
-                return (
-                  <>
-                    <Icon
-                      className={`h-4 w-4 shrink-0 transition-colors ${
-                        active ? 'text-[#F5F0E8]' : 'text-[#7D7672] group-hover:text-[#C58B68]'
-                      }`}
-                    />
-                    <span className="truncate">{label}</span>
-                  </>
-                );
-              }}
-            </NavLink>
+              <span className="flex items-center gap-3 min-w-0">
+                <Icon
+                  className={`h-4 w-4 shrink-0 ${active ? 'text-[#548B55]' : 'text-[#747B74]'}`}
+                />
+                <span className="truncate">{item.label}</span>
+              </span>
+              {item.badge !== undefined && (
+                <span className="flex h-5 min-w-[20px] items-center justify-center rounded-md bg-[#244B32] px-1.5 text-[11px] font-semibold tabular-nums text-white">
+                  {item.badge}
+                </span>
+              )}
+            </Link>
           );
         })}
+      </nav>
 
-        <div className="my-4 h-px bg-[#2D2A2E]" />
+      {/* Bottom Actions */}
+      <div className="space-y-2 border-t border-[#E5EDE3] p-3">
+        <button
+          type="button"
+          onClick={toggleMute}
+          className="flex w-full items-center gap-2.5 rounded-xl px-3.5 py-2 text-xs font-medium text-[#5C635C] transition hover:bg-[#E8F1E5]"
+        >
+          {muted ? (
+            <VolumeX className="h-4 w-4 text-[#747B74]" />
+          ) : (
+            <Volume2 className="h-4 w-4 text-[#548B55]" />
+          )}
+          {muted ? 'Alert Sound Muted' : 'Alert Sound On'}
+        </button>
 
         <Link
           to={`/menu/${DEFAULT_RESTAURANT_SLUG}`}
           target="_blank"
           rel="noopener noreferrer"
-          className="flex min-h-[42px] items-center gap-3 rounded-lg px-3.5 text-sm font-medium text-[#C58B68] transition-colors hover:bg-[#C58B68]/10 hover:text-[#D49C7A] whitespace-nowrap"
+          className="flex items-center gap-2.5 rounded-xl px-3.5 py-2 text-xs font-medium text-[#244B32] transition hover:bg-[#E8F1E5]"
         >
-          <ExternalLink className="h-4 w-4 shrink-0" />
-          <span>Open Customer Menu</span>
+          <ExternalLink className="h-4 w-4 text-[#548B55]" />
+          Open Customer Menu
         </Link>
-      </nav>
 
-      {/* Account Footer */}
-      <div className="border-t border-[#2D2A2E] p-4">
-        {profile && (
-          <div className="mb-3 px-1">
-            <p className="truncate text-sm font-semibold text-[#F5F0E8]">{profile.full_name}</p>
-            <p className="mt-0.5 truncate text-xs text-[#AAA4A0]">
-              {profile.role.replace('_', ' ')} · {profile.email}
+        <div className="flex items-center justify-between rounded-xl border border-[#DCE8D9] bg-[#FFFFFF] px-3 py-2.5">
+          <div className="min-w-0">
+            <p className="truncate text-xs font-medium text-[#252A25]">
+              {profile?.full_name || 'Staff'}
+            </p>
+            <p className="truncate text-[11px] capitalize text-[#747B74]">
+              {(profile?.role || 'staff').replace('_', ' ')}
             </p>
           </div>
-        )}
-        <button
-          type="button"
-          onClick={handleLogout}
-          className="flex min-h-[40px] w-full items-center justify-center gap-2 rounded-lg border border-[#3F393D] bg-[#1C1B1D] px-4 py-2 text-sm font-medium text-[#AAA4A0] transition-colors hover:border-[#7A263A] hover:bg-[#7A263A]/20 hover:text-[#F5F0E8]"
-        >
-          <LogOut className="h-4 w-4" />
-          <span>Sign Out</span>
-        </button>
+          <button
+            type="button"
+            onClick={() => void handleSignOut()}
+            className="rounded-lg p-1.5 text-[#747B74] transition hover:bg-[#FDF1F1] hover:text-[#9F2B2B]"
+            title="Sign Out"
+            aria-label="Sign out"
+          >
+            <LogOut className="h-4 w-4" />
+          </button>
+        </div>
       </div>
     </div>
   );
 
   return (
-    <div className="min-h-screen bg-[#111112] text-[#F5F0E8] lg:flex">
+    <div className="flex min-h-screen bg-[#FFFFFF] text-[#252A25]">
       {/* Desktop Sidebar */}
-      <aside className="no-print hidden w-64 shrink-0 border-r border-[#2D2A2E] lg:sticky lg:top-0 lg:block lg:h-screen">
+      <aside className="print:hidden hidden w-64 shrink-0 border-r border-[#E5EDE3] lg:sticky lg:top-0 lg:block lg:h-screen">
         {sidebarContent}
       </aside>
 
-      {/* Mobile Drawer Sidebar */}
-      {mobileOpen && (
-        <div
-          className="no-print fixed inset-0 z-50 flex bg-black/80 backdrop-blur-sm lg:hidden"
-          onClick={() => setMobileOpen(false)}
-        >
+      {/* Mobile Drawer */}
+      {sidebarOpen && (
+        <div className="print:hidden fixed inset-0 z-50 flex lg:hidden">
           <div
-            className="h-full w-72 max-w-[85vw] border-r border-[#2D2A2E] shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
+            className="fixed inset-0 bg-[#252A25]/40 backdrop-blur-[2px]"
+            onClick={() => setSidebarOpen(false)}
+          />
+          <aside className="relative z-10 w-64 border-r border-[#E5EDE3] shadow-2xl">
             {sidebarContent}
-          </div>
+          </aside>
         </div>
       )}
 
-      {/* Main Content Area */}
+      {/* Main Content */}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="no-print sticky top-0 z-20 flex min-h-20 flex-wrap items-center justify-between gap-3 border-b border-[#2D2A2E] bg-[#111112]/92 px-4 py-3 backdrop-blur-md sm:px-6 lg:px-8">
+        {/* Global Realtime Waiter Alert Banner */}
+        {latestAlert && location.pathname !== '/waiter-calls' && (
+          <div className="print:hidden flex flex-wrap items-center justify-between gap-3 border-b border-[#B8DCB9] bg-[#E6F4E7] px-4 py-2.5 text-sm text-[#244B32] sm:px-6">
+            <span className="flex items-center gap-2 font-medium">
+              <BellRing className="h-4 w-4 text-[#548B55]" />
+              TABLE {latestAlert.table_code_snapshot} — WAITER REQUESTED
+            </span>
+            <div className="flex items-center gap-2">
+              <Link
+                to="/waiter-calls"
+                onClick={() => setLatestAlert(null)}
+                className="rounded-lg bg-[#244B32] px-3 py-1 text-xs font-medium text-white hover:bg-[#1E3F2A]"
+              >
+                Open Waiter Calls
+              </Link>
+              <button
+                type="button"
+                onClick={() => setLatestAlert(null)}
+                className="rounded-lg p-1 text-[#244B32] hover:bg-[#D5E6D2]"
+                aria-label="Dismiss waiter alert"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Top Header */}
+        <header className="print:hidden sticky top-0 z-20 flex min-h-16 flex-wrap items-center justify-between gap-3 border-b border-[#E5EDE3] bg-[#FFFFFF]/95 px-4 py-3 backdrop-blur-md sm:px-6">
           <div className="flex min-w-0 items-center gap-3">
             <button
               type="button"
-              onClick={() => setMobileOpen(true)}
-              aria-label="Open navigation menu"
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-[#3F393D] bg-[#1C1B1D] text-[#F5F0E8] lg:hidden"
+              onClick={() => setSidebarOpen(true)}
+              className="rounded-xl border border-[#E5EDE3] p-2 text-[#252A25] hover:bg-[#F3F8F1] lg:hidden"
+              aria-label="Open menu"
             >
               <Menu className="h-5 w-5" />
             </button>
             <div className="min-w-0">
-              <h1 className="truncate font-display text-2xl font-semibold tracking-tight text-[#F5F0E8]">
+              <h1 className="truncate font-heading text-xl font-semibold text-[#252A25]">
                 {title}
               </h1>
-              {subtitle && (
-                <p className="mt-0.5 truncate text-xs text-[#AAA4A0]">{subtitle}</p>
-              )}
+              {subtitle && <p className="truncate text-xs text-[#747B74]">{subtitle}</p>}
             </div>
           </div>
 
-          {actions && <div className="flex shrink-0 flex-wrap items-center gap-2.5">{actions}</div>}
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            {pendingCalls.length > 0 && location.pathname !== '/waiter-calls' && (
+              <Link
+                to="/waiter-calls"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[#B8DCB9] bg-[#E6F4E7] px-3 py-2 text-xs font-medium text-[#244B32] hover:bg-[#D5E6D2]"
+              >
+                <BellRing className="h-3.5 w-3.5" />
+                {pendingCalls.length} Call{pendingCalls.length > 1 ? 's' : ''}
+              </Link>
+            )}
+            {actions}
+          </div>
         </header>
 
-        <main
-          className={`mx-auto w-full flex-1 px-4 py-6 sm:px-6 lg:px-8 ${
-            fullWidth ? 'max-w-[1640px]' : 'max-w-6xl'
-          }`}
-        >
-          {children}
-        </main>
+        <main className="flex-1 bg-[#FAFDF9] px-4 py-6 sm:px-6">{children}</main>
       </div>
     </div>
   );

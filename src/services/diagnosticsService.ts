@@ -235,20 +235,44 @@ const READINESS_TABLES: Array<{
   },
 ];
 
-function isMissingTableError(error: { code?: string; message?: string }): boolean {
+function isMissingTableError(
+  error: { code?: string; message?: string },
+  status?: number
+): boolean {
   return (
+    status === 404 ||
     error.code === '42P01' ||
     error.code === 'PGRST205' ||
     /relation .* does not exist|could not find the table/i.test(error.message || '')
   );
 }
 
-function isAuthOrPermissionError(error: { code?: string; message?: string }): boolean {
+function isMissingRpcError(error: { code?: string; message?: string }, status?: number): boolean {
+  return (
+    status === 404 ||
+    error.code === '42883' ||
+    error.code === 'PGRST202' ||
+    /could not find the function|function .* does not exist/i.test(error.message || '')
+  );
+}
+
+function isAuthOrPermissionError(
+  error: { code?: string; message?: string },
+  status?: number
+): boolean {
   return (
     error.code === '42501' ||
+    status === 401 ||
+    status === 403 ||
     /permission denied|row-level security|not allowed|insufficient privilege/i.test(
       error.message || ''
     )
+  );
+}
+
+function isFatalKeyOrNetworkError(error: { message?: string }): boolean {
+  return /invalid api key|no api key|jwt expired|fetch failed|networkerror/i.test(
+    error.message || ''
   );
 }
 
@@ -289,22 +313,21 @@ export async function runDatabaseConnectionTest(): Promise<DatabaseDiagnosticRep
 
   for (const spec of READINESS_TABLES) {
     try {
-      const { error } = await supabase
-        .from(spec.table)
-        .select('id', { count: 'exact', head: true })
-        .limit(1);
+      // Zero-row GET returns real PostgREST error codes (42501 for protected tables,
+      // PGRST205 for missing tables), unlike HEAD which can return blank 401/204 responses.
+      const { error, status } = await supabase.from(spec.table).select('id').limit(0);
 
       if (!error) {
         checks.push({ ...spec, exists: true });
-      } else if (isMissingTableError(error)) {
-        checks.push({ ...spec, exists: false, error: 'Table not created yet' });
-      } else if (isAuthOrPermissionError(error)) {
-        // Table exists but RLS blocks anonymous or non-admin reads (expected for protected tables)
-        checks.push({ ...spec, exists: true, restricted: true });
-      } else if (/invalid api key|jwt|fetch failed|networkerror/i.test(error.message || '')) {
+      } else if (isFatalKeyOrNetworkError(error)) {
         fatalNetworkError = error.message;
         checks.push({ ...spec, exists: false, error: error.message });
         break;
+      } else if (isMissingTableError(error, status)) {
+        checks.push({ ...spec, exists: false, error: 'Table not created yet' });
+      } else if (isAuthOrPermissionError(error, status)) {
+        // Table exists; direct anonymous reads are intentionally blocked by RLS/privileges.
+        checks.push({ ...spec, exists: true, restricted: true });
       } else {
         checks.push({ ...spec, exists: false, error: error.message });
       }
@@ -312,6 +335,59 @@ export async function runDatabaseConnectionTest(): Promise<DatabaseDiagnosticRep
       fatalNetworkError = err instanceof Error ? err.message : 'Unable to reach Supabase.';
       checks.push({ ...spec, exists: false, error: fatalNetworkError });
       break;
+    }
+  }
+
+  // Non-destructive RPC signature check for customer reviews (never inserts a row)
+  if (!fatalNetworkError) {
+    try {
+      const { error, status } = await supabase.rpc('submit_customer_review', {
+        p_tracking_code: 'INVALID',
+        p_rating: 5,
+        p_review_text: null,
+      });
+
+      if (error && isFatalKeyOrNetworkError(error)) {
+        fatalNetworkError = error.message;
+      } else if (error && isMissingRpcError(error, status)) {
+        checks.push({
+          table: 'rpc:submit_customer_review',
+          group: 'upgrade',
+          migration: 'p_tracking_code, p_rating, p_review_text',
+          label: 'Review Submission RPC',
+          exists: false,
+          error: 'RPC missing or parameter mismatch',
+        });
+      } else if (error && isAuthOrPermissionError(error, status)) {
+        checks.push({
+          table: 'rpc:submit_customer_review',
+          group: 'upgrade',
+          migration: 'EXECUTE grant required for anon/authenticated',
+          label: 'Review Submission RPC',
+          exists: true,
+          restricted: true,
+          error: 'EXECUTE permission denied',
+        });
+      } else {
+        // Validation error (e.g. "Order not found") or success confirms RPC exists & is executable
+        checks.push({
+          table: 'rpc:submit_customer_review',
+          group: 'upgrade',
+          migration: 'SECURITY DEFINER RPC active',
+          label: 'Review Submission RPC',
+          exists: true,
+        });
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to verify RPC.';
+      checks.push({
+        table: 'rpc:submit_customer_review',
+        group: 'upgrade',
+        migration: 'SECURITY DEFINER RPC',
+        label: 'Review Submission RPC',
+        exists: false,
+        error: msg,
+      });
     }
   }
 
@@ -374,16 +450,23 @@ export async function runDatabaseConnectionTest(): Promise<DatabaseDiagnosticRep
     };
   }
 
+  const restrictedTables = checks.filter((c) => c.exists && c.restricted);
+  const restrictedNote =
+    restrictedTables.length > 0
+      ? ` ${restrictedTables.length} protected resource${restrictedTables.length > 1 ? 's' : ''} (${restrictedTables.map((t) => t.table).join(', ')}) exist and are intentionally restricted by database permissions/RLS.`
+      : '';
+
   return {
     checkedAt,
     readiness: 'ready',
     headline: 'Database connected and ready',
-    summary: `All core, CRM, waiter-call, and review tables responded normally (${latencyMs} ms). Existing migrations are already installed — no SQL reruns needed.`,
+    summary: `All core, CRM, waiter-call, and review checks passed (${latencyMs} ms).${restrictedNote} Existing migrations are already installed — no SQL reruns needed.`,
     latencyMs,
     envChecks,
     tableChecks: checks,
     troubleshooting: [
-      'Your database is ready. Only run 20261226_free_whatsapp_manual_statuses.sql if you want database persistence for Manually Confirmed / Skipped WhatsApp campaign statuses.',
+      'Tables marked "Protected" exist and block direct anonymous reads as designed.',
+      'Only run 20261226_free_whatsapp_manual_statuses.sql if you want database persistence for Manually Confirmed / Skipped WhatsApp campaign statuses.',
     ],
   };
 }

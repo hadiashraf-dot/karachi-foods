@@ -56,10 +56,12 @@ export function DashboardPage() {
         const [st, list, revRes] = await Promise.all([
           fetchDashboardStats(profile.restaurant_id),
           fetchStaffOrders(profile.restaurant_id, 'all', 200),
-          fetchRestaurantReviews(profile.restaurant_id).catch(() => ({
-            supported: false,
-            reviews: [] as CustomerReview[],
-          })),
+          profile.is_active
+            ? fetchRestaurantReviews(profile.restaurant_id).catch(() => ({
+                supported: true,
+                reviews: [] as CustomerReview[],
+              }))
+            : Promise.resolve({ supported: true, reviews: [] as CustomerReview[] }),
         ]);
         setStats(st);
         setOrders(list);

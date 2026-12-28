@@ -5,7 +5,6 @@ import {
   CheckCircle2,
   ExternalLink,
   Loader2,
-  Pencil,
   RefreshCw,
   Search,
   Star,
@@ -17,7 +16,6 @@ import { fetchOrderByCode, subscribeToOrderTracking } from '../services/orderSer
 import {
   saveActiveDineInOrder,
   submitCustomerReview,
-  updateCustomerReview,
 } from '../services/featureService';
 import { isSupabaseConfigured } from '../services/supabase';
 import { useToast } from '../context/ToastContext';
@@ -60,7 +58,6 @@ export function TrackOrderPage() {
   const [rating, setRating] = useState<number>(0);
   const [hoverRating, setHoverRating] = useState<number>(0);
   const [feedback, setFeedback] = useState('');
-  const [editingReview, setEditingReview] = useState(false);
   const [submittingReview, setSubmittingReview] = useState(false);
   const [reviewError, setReviewError] = useState<string | null>(null);
 
@@ -130,30 +127,16 @@ export function TrackOrderPage() {
     }
     setSubmittingReview(true);
     try {
-      const saved = editingReview
-        ? await updateCustomerReview(order.tracking_code, rating, feedback)
-        : await submitCustomerReview(order.tracking_code, rating, feedback);
+      const saved = await submitCustomerReview(order.tracking_code, rating, feedback);
       setOrder((prev) => (prev ? { ...prev, review: saved } : prev));
       setFeedback('');
       setRating(0);
-      setEditingReview(false);
-      showToast(
-        editingReview ? 'Your review has been updated. Thank you!' : 'Thank you for your review!',
-        'success'
-      );
+      showToast('Thank you for your review!', 'success');
     } catch (err) {
       setReviewError(err instanceof Error ? err.message : 'Unable to submit review.');
     } finally {
       setSubmittingReview(false);
     }
-  };
-
-  const startEditReview = () => {
-    if (!order?.review) return;
-    setRating(order.review.rating);
-    setFeedback(order.review.feedback || '');
-    setReviewError(null);
-    setEditingReview(true);
   };
 
   const currentStepIdx = order ? ORDER_TRACKING_STEPS.indexOf(order.status) : -1;
@@ -381,7 +364,7 @@ export function TrackOrderPage() {
                   </div>
                 </div>
 
-                {order.review && !editingReview ? (
+                {order.review ? (
                   <div className="mt-5 space-y-4">
                     <div className="rounded-xl border border-[#B8DCB9] bg-[#F3F8F1]/80 p-4">
                       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -400,14 +383,6 @@ export function TrackOrderPage() {
                             Thank you! ({order.review.rating}/5)
                           </span>
                         </div>
-                        <button
-                          type="button"
-                          onClick={startEditReview}
-                          className="inline-flex items-center gap-1 text-xs font-medium text-[#548B55] hover:text-[#244B32]"
-                        >
-                          <Pencil className="h-3.5 w-3.5" />
-                          Edit Review
-                        </button>
                       </div>
                       <p className="mt-1.5 text-xs text-[#5C635C]">
                         Your feedback for Order {order.order_number} has been saved with our team.
@@ -507,20 +482,8 @@ export function TrackOrderPage() {
                         className="btn-accent inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-medium disabled:opacity-60"
                       >
                         {submittingReview && <Loader2 className="h-4 w-4 animate-spin" />}
-                        {editingReview ? 'Save Changes' : 'Submit Review'}
+                        Submit Review
                       </button>
-                      {editingReview && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEditingReview(false);
-                            setReviewError(null);
-                          }}
-                          className="rounded-xl border border-[#E5EDE3] bg-[#FFFFFF] px-4 py-2.5 text-sm font-medium text-[#5C635C] hover:bg-[#F3F8F1]"
-                        >
-                          Cancel
-                        </button>
-                      )}
                     </div>
                   </form>
                 )}

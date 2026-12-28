@@ -405,56 +405,102 @@ export function subscribeToWaiterCalls(
 // =============================================================================
 // CUSTOMER REVIEWS
 // =============================================================================
+function normalizeCustomerReview(raw: unknown): CustomerReview {
+  const rec = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const feedbackVal =
+    typeof rec.feedback === 'string'
+      ? rec.feedback
+      : typeof rec.review_text === 'string'
+        ? rec.review_text
+        : null;
+
+  return {
+    id: String(rec.id ?? ''),
+    restaurant_id: typeof rec.restaurant_id === 'string' ? rec.restaurant_id : undefined,
+    order_id: typeof rec.order_id === 'string' ? rec.order_id : undefined,
+    order_number: typeof rec.order_number === 'string' ? rec.order_number : undefined,
+    customer_name: typeof rec.customer_name === 'string' ? rec.customer_name : undefined,
+    rating: Number(rec.rating) || 0,
+    feedback: feedbackVal,
+    admin_response: typeof rec.admin_response === 'string' ? rec.admin_response : null,
+    responded_by: typeof rec.responded_by === 'string' ? rec.responded_by : null,
+    responded_at: typeof rec.responded_at === 'string' ? rec.responded_at : null,
+    created_at:
+      typeof rec.created_at === 'string' ? rec.created_at : new Date().toISOString(),
+  };
+}
+
+function isPermissionDeniedError(error: { code?: string; message?: string } | null): boolean {
+  if (!error) return false;
+  return (
+    error.code === '42501' ||
+    /permission denied|row-level security|insufficient privilege/i.test(error.message || '')
+  );
+}
+
 export async function submitCustomerReview(
   trackingCode: string,
   rating: number,
   feedback: string
 ): Promise<CustomerReview> {
-  const sb = requireSupabase();
-  const { data, error } = await sb.rpc('submit_customer_review', {
-    p_tracking_code: trackingCode.trim(),
-    p_rating: rating,
-    p_feedback: feedback.trim() || null,
-  });
-
-  if (error) {
-    if (isMissingRelationOrFn(error)) {
-      throw new Error('Customer reviews require the latest database migration.');
-    }
-    throw new Error(error.message || 'Unable to submit your review right now.');
+  const cleanCode = trackingCode.trim();
+  if (!cleanCode) {
+    throw new Error('A valid order tracking code is required to submit a review.');
+  }
+  const intRating = Math.round(Number(rating));
+  if (!Number.isInteger(intRating) || intRating < 1 || intRating > 5) {
+    throw new Error('Please choose a star rating from 1 to 5.');
   }
 
-  return data as CustomerReview;
-}
-
-export async function updateCustomerReview(
-  trackingCode: string,
-  rating: number,
-  feedback: string
-): Promise<CustomerReview> {
   const sb = requireSupabase();
-  const { data, error } = await sb.rpc('update_customer_review', {
-    p_tracking_code: trackingCode.trim(),
-    p_rating: rating,
-    p_feedback: feedback.trim() || null,
+  const { data, error } = await sb.rpc('submit_customer_review', {
+    p_tracking_code: cleanCode,
+    p_rating: intRating,
+    p_review_text: feedback.trim() || null,
   });
 
   if (error) {
     if (isMissingRelationOrFn(error)) {
       throw new Error(
-        'Editing a submitted review requires running supabase/migrations/20261226_kds_waiter_reviews_refinement.sql.'
+        'The submit_customer_review RPC is missing or its parameters do not match the database schema.'
       );
     }
-    throw new Error(error.message || 'Unable to update your review right now.');
+    if (isPermissionDeniedError(error)) {
+      throw new Error(
+        'Review submission is currently blocked by database permissions. Please verify EXECUTE permission on submit_customer_review.'
+      );
+    }
+    throw new Error(error.message || 'Unable to submit your review right now.');
   }
 
-  return data as CustomerReview;
+  return normalizeCustomerReview(data);
+}
+
+export async function updateCustomerReview(
+  _trackingCode: string,
+  _rating: number,
+  _feedback: string
+): Promise<CustomerReview> {
+  // The live database does not expose an update_customer_review RPC,
+  // and direct public UPDATE on public.customer_reviews is intentionally disallowed.
+  throw new Error(
+    'Editing a submitted review is not currently enabled on this database. Please contact the restaurant if you need to update your feedback.'
+  );
 }
 
 export async function fetchRestaurantReviews(
   restaurantId: string
 ): Promise<{ supported: boolean; reviews: CustomerReview[] }> {
+  if (!restaurantId) {
+    return { supported: true, reviews: [] };
+  }
+
   const sb = requireSupabase();
+  const { data: sessionData } = await sb.auth.getSession();
+  if (!sessionData?.session) {
+    throw new Error('Staff sign-in is required to view customer reviews.');
+  }
+
   const { data, error } = await sb
     .from('customer_reviews')
     .select('*')
@@ -466,10 +512,18 @@ export async function fetchRestaurantReviews(
     if (isMissingRelationOrFn(error)) {
       return { supported: false, reviews: [] };
     }
+    if (isPermissionDeniedError(error)) {
+      throw new Error(
+        'Your staff account does not have permission to view customer reviews. Confirm active staff SELECT policy/grant on public.customer_reviews.'
+      );
+    }
     throw new Error(error.message);
   }
 
-  return { supported: true, reviews: (data || []) as CustomerReview[] };
+  return {
+    supported: true,
+    reviews: (data || []).map((row) => normalizeCustomerReview(row)),
+  };
 }
 
 export async function respondToCustomerReview(
@@ -478,6 +532,11 @@ export async function respondToCustomerReview(
   adminUserId: string
 ): Promise<CustomerReview> {
   const sb = requireSupabase();
+  const { data: sessionData } = await sb.auth.getSession();
+  if (!sessionData?.session) {
+    throw new Error('Administrator sign-in is required to reply to reviews.');
+  }
+
   const { data, error } = await sb
     .from('customer_reviews')
     .update({
@@ -489,8 +548,15 @@ export async function respondToCustomerReview(
     .select()
     .single();
 
-  if (error) throw new Error(error.message);
-  return data as CustomerReview;
+  if (error) {
+    if (isPermissionDeniedError(error)) {
+      throw new Error(
+        'Replying to reviews is currently disabled because customer_reviews is SELECT-only in the database (no admin UPDATE policy/grant).'
+      );
+    }
+    throw new Error(error.message);
+  }
+  return normalizeCustomerReview(data);
 }
 
 // =============================================================================

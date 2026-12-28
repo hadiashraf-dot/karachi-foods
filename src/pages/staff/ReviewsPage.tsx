@@ -34,7 +34,10 @@ export function ReviewsPage() {
   const [searchQuery, setSearchQuery] = useState('');
 
   const loadReviews = useCallback(async () => {
-    if (!profile?.restaurant_id) return;
+    if (!profile?.restaurant_id || !profile.is_active) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
@@ -46,7 +49,7 @@ export function ReviewsPage() {
     } finally {
       setLoading(false);
     }
-  }, [profile?.restaurant_id]);
+  }, [profile?.restaurant_id, profile?.is_active]);
 
   useEffect(() => {
     void loadReviews();

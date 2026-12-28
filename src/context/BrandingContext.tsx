@@ -6,6 +6,13 @@ import { DEFAULT_RESTAURANT_SLUG } from '../lib/format';
 import type { RestaurantSettings } from '../types/database';
 
 export const DEFAULT_ACCENT_COLOR = '#548B55';
+export const DEFAULT_RESTAURANT_NAME = 'Karachi Foods';
+
+export function getBrandInitial(name: string | null | undefined): string {
+  const trimmed = (name || '').trim();
+  const source = trimmed || DEFAULT_RESTAURANT_NAME;
+  return source.slice(0, 1).toUpperCase();
+}
 
 export const ACCENT_PRESETS: Array<{ label: string; value: string }> = [
   { label: 'Fresh Leaf Green', value: '#548B55' },
@@ -59,7 +66,7 @@ export interface BrandingState {
 }
 
 const DEFAULT_BRANDING: BrandingState = {
-  restaurantName: 'Karachi Foods',
+  restaurantName: DEFAULT_RESTAURANT_NAME,
   tagline: 'Fresh charcoal BBQ, karahi, and traditional Pakistani cuisine.',
   logoUrl: null,
   accentColor: DEFAULT_ACCENT_COLOR,
@@ -200,6 +207,16 @@ function applyDocumentBranding(b: BrandingState) {
   const metaDesc = document.querySelector('meta[name="description"]');
   if (metaDesc && b.tagline) {
     metaDesc.setAttribute('content', `${b.restaurantName} — ${b.tagline}`);
+  }
+
+  const ogTitle = document.querySelector('meta[property="og:title"]');
+  if (ogTitle) {
+    ogTitle.setAttribute('content', b.restaurantName);
+  }
+
+  const ogDesc = document.querySelector('meta[property="og:description"]');
+  if (ogDesc && b.tagline) {
+    ogDesc.setAttribute('content', `${b.restaurantName} — ${b.tagline}`);
   }
 
   if (b.logoUrl) {

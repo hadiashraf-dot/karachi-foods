@@ -20,10 +20,16 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
-import { useBranding } from '../../context/BrandingContext';
+import { getBrandInitial, useBranding } from '../../context/BrandingContext';
 import { useToast } from '../../context/ToastContext';
 import { signOutStaff } from '../../services/staffService';
-import { fetchWaiterCalls, subscribeToWaiterCalls } from '../../services/featureService';
+import {
+  fetchWaiterCalls,
+  isWaiterSoundMuted,
+  setWaiterSoundMuted,
+  subscribeToWaiterCalls,
+  subscribeToWaiterMute,
+} from '../../services/featureService';
 import { DEFAULT_RESTAURANT_SLUG } from '../../lib/format';
 import { playWaiterChime } from '../../lib/audio';
 import { ErrorBoundary } from '../ui/ErrorBoundary';
@@ -46,32 +52,26 @@ export function StaffLayout({ title, subtitle, actions, children }: StaffLayoutP
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [pendingCalls, setPendingCalls] = useState<WaiterCall[]>([]);
   const [latestAlert, setLatestAlert] = useState<WaiterCall | null>(null);
-  const [muted, setMuted] = useState<boolean>(() => {
-    try {
-      return window.localStorage.getItem('kf_waiter_muted') === '1';
-    } catch {
-      return false;
-    }
-  });
+  const [muted, setMuted] = useState<boolean>(() => isWaiterSoundMuted());
   const mutedRef = useRef(muted);
   mutedRef.current = muted;
   const alertedIdsRef = useRef<Set<string>>(new Set());
 
+  useEffect(() => {
+    return subscribeToWaiterMute((next) => setMuted(next));
+  }, []);
+
   const toggleMute = () => {
-    setMuted((prev) => {
-      const next = !prev;
-      try {
-        window.localStorage.setItem('kf_waiter_muted', next ? '1' : '0');
-      } catch {
-        // Ignore storage errors
-      }
-      return next;
-    });
+    const next = !muted;
+    setMuted(next);
+    setWaiterSoundMuted(next);
   };
 
   useEffect(() => {
     if (!profile?.restaurant_id) return;
     let active = true;
+    let hadDisconnect = false;
+
     const refreshCalls = async () => {
       try {
         const res = await fetchWaiterCalls(profile.restaurant_id, 50);
@@ -86,20 +86,38 @@ export function StaffLayout({ title, subtitle, actions, children }: StaffLayoutP
     const unsub = subscribeToWaiterCalls(
       profile.restaurant_id,
       (call) => {
-        if (alertedIdsRef.current.has(call.id)) return;
-        alertedIdsRef.current.add(call.id);
-        setPendingCalls((prev) =>
-          prev.some((c) => c.id === call.id) ? prev : [call, ...prev]
-        );
-        setLatestAlert(call);
-        if (!mutedRef.current) {
-          playWaiterChime();
+        if (call.status === 'pending') {
+          setPendingCalls((prev) =>
+            prev.some((c) => c.id === call.id) ? prev : [call, ...prev]
+          );
+          if (alertedIdsRef.current.has(call.id)) return;
+          alertedIdsRef.current.add(call.id);
+          setLatestAlert(call);
+          if (!mutedRef.current) {
+            playWaiterChime();
+          }
+          const orderPart = call.order_number ? ` · ${call.order_number}` : '';
+          showToast(`Table ${call.table_code_snapshot}${orderPart} — Waiter requested`, 'info');
         }
-        const orderPart = call.order_number ? ` · ${call.order_number}` : '';
-        showToast(`Table ${call.table_code_snapshot}${orderPart} — Waiter requested`, 'info');
       },
-      () => {
-        void refreshCalls();
+      (updated) => {
+        setPendingCalls((prev) => {
+          if (updated.status === 'pending') {
+            return prev.some((c) => c.id === updated.id)
+              ? prev.map((c) => (c.id === updated.id ? updated : c))
+              : [updated, ...prev];
+          }
+          return prev.filter((c) => c.id !== updated.id);
+        });
+        setLatestAlert((prev) => (prev?.id === updated.id && updated.status !== 'pending' ? null : prev));
+      },
+      (status) => {
+        if (status === 'reconnecting' || status === 'error') {
+          hadDisconnect = true;
+        } else if (status === 'connected' && hadDisconnect) {
+          hadDisconnect = false;
+          void refreshCalls();
+        }
       }
     );
 
@@ -155,7 +173,7 @@ export function StaffLayout({ title, subtitle, actions, children }: StaffLayoutP
             />
           ) : (
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#244B32] font-heading text-base font-semibold text-white">
-              {(branding.restaurantName || 'K').slice(0, 1).toUpperCase()}
+              {getBrandInitial(branding.restaurantName)}
             </div>
           )}
           <div className="min-w-0">

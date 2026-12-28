@@ -16,11 +16,26 @@ import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import {
   fetchWaiterCalls,
+  isWaiterSoundMuted,
+  reconnectWaiterCallsChannel,
+  setWaiterSoundMuted,
   subscribeToWaiterCalls,
+  subscribeToWaiterMute,
   updateWaiterCallStatus,
+  type WaiterRealtimeStatus,
 } from '../../services/featureService';
 import { formatOrderDateTime, formatOrderTime } from '../../lib/format';
 import type { WaiterCall } from '../../types/database';
+
+function upsertSortedCall(list: WaiterCall[], incoming: WaiterCall): WaiterCall[] {
+  const exists = list.some((c) => c.id === incoming.id);
+  const next = exists
+    ? list.map((c) => (c.id === incoming.id ? incoming : c))
+    : [incoming, ...list];
+  return next.sort(
+    (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+  );
+}
 
 export function WaiterCallsPage() {
   const { profile, isAdmin } = useAuth();
@@ -31,25 +46,18 @@ export function WaiterCallsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
-  const [muted, setMuted] = useState<boolean>(() => {
-    try {
-      return window.localStorage.getItem('kf_waiter_muted') === '1';
-    } catch {
-      return false;
-    }
-  });
+  const [realtimeStatus, setRealtimeStatus] = useState<WaiterRealtimeStatus>('connecting');
+  const [muted, setMuted] = useState<boolean>(() => isWaiterSoundMuted());
+
+  useEffect(() => {
+    return subscribeToWaiterMute((next) => setMuted(next));
+  }, []);
 
   const toggleMute = () => {
-    setMuted((prev) => {
-      const next = !prev;
-      try {
-        window.localStorage.setItem('kf_waiter_muted', next ? '1' : '0');
-      } catch {
-        // Ignore storage errors
-      }
-      showToast(next ? 'Waiter alert sound muted' : 'Waiter alert sound enabled', 'info');
-      return next;
-    });
+    const next = !muted;
+    setMuted(next);
+    setWaiterSoundMuted(next);
+    showToast(next ? 'Waiter alert sound muted' : 'Waiter alert sound enabled', 'info');
   };
 
   const loadCalls = useCallback(
@@ -67,6 +75,7 @@ export function WaiterCallsPage() {
         const res = await fetchWaiterCalls(profile.restaurant_id, 100);
         setSupported(res.supported);
         setCalls(Array.isArray(res.calls) ? res.calls : []);
+        if (quiet) setError(null);
       } catch (err) {
         const msg =
           err instanceof Error ? err.message : 'Unable to load waiter call requests right now.';
@@ -84,25 +93,45 @@ export function WaiterCallsPage() {
 
   useEffect(() => {
     if (!profile?.restaurant_id || !supported) return;
+    let hadDisconnect = false;
     return subscribeToWaiterCalls(
       profile.restaurant_id,
-      () => void loadCalls(true),
-      () => void loadCalls(true)
+      (incoming) => {
+        setCalls((prev) => upsertSortedCall(prev, incoming));
+      },
+      (updated) => {
+        setCalls((prev) => upsertSortedCall(prev, updated));
+      },
+      (status) => {
+        setRealtimeStatus(status);
+        if (status === 'reconnecting' || status === 'error') {
+          hadDisconnect = true;
+        } else if (status === 'connected' && hadDisconnect) {
+          hadDisconnect = false;
+          void loadCalls(true);
+        }
+      }
     );
   }, [profile?.restaurant_id, supported, loadCalls]);
 
+  const handleReconnect = () => {
+    if (!profile?.restaurant_id) return;
+    reconnectWaiterCallsChannel(profile.restaurant_id);
+    void loadCalls(true);
+  };
+
   const handleAction = async (call: WaiterCall, nextStatus: 'acknowledged' | 'resolved') => {
-    if (!profile?.id) return;
+    if (!profile?.id || updatingId === call.id) return;
     setUpdatingId(call.id);
     try {
-      await updateWaiterCallStatus(call.id, nextStatus, profile.id);
+      const updated = await updateWaiterCallStatus(call.id, nextStatus, profile.id);
+      setCalls((prev) => upsertSortedCall(prev, updated));
       showToast(
         nextStatus === 'acknowledged'
           ? `Table ${call.table_code_snapshot} acknowledged`
           : `Table ${call.table_code_snapshot} resolved`,
         'success'
       );
-      await loadCalls(true);
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Action failed. Please try again.', 'error');
     } finally {
@@ -155,11 +184,12 @@ export function WaiterCallsPage() {
               <p className="mt-1 text-xs leading-relaxed">
                 Run the safe, additive migration{' '}
                 <code className="rounded bg-[#FFFFFF]/70 px-1.5 py-0.5 font-mono">
-                  supabase/migrations/20261226_waiter_calls_fix.sql
+                  supabase/migrations/20261226_waiter_calls_production_fix.sql
                 </code>{' '}
                 in your Supabase SQL Editor to create <code>public.waiter_calls</code>, RLS
-                policies, Realtime subscription, and the <code>request_waiter_call</code> function.
-                Existing orders, customers, and settings are untouched.
+                policies, column-level UPDATE protection, Realtime publication, and the 6-argument{' '}
+                <code>request_waiter_call</code> function. Existing orders, customers, and settings
+                are untouched.
               </p>
             </div>
           </div>
@@ -171,6 +201,26 @@ export function WaiterCallsPage() {
               Open Database Setup
             </Link>
           )}
+        </div>
+      )}
+
+      {supported && !loading && (realtimeStatus === 'reconnecting' || realtimeStatus === 'error') && (
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#F3DFB1] bg-[#FEF7E6] p-4 text-xs text-[#8A5A10]">
+          <div className="flex items-start gap-2.5">
+            <RefreshCw className={`mt-0.5 h-4 w-4 shrink-0 ${realtimeStatus === 'reconnecting' ? 'animate-spin' : ''}`} />
+            <span>
+              {realtimeStatus === 'reconnecting'
+                ? 'Live waiter-call updates are reconnecting. You can still refresh manually.'
+                : 'Live updates disconnected. Click Reconnect to restore real-time alerts.'}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={handleReconnect}
+            className="rounded-lg border border-[#E3C784] bg-[#FFFFFF] px-3 py-1.5 text-xs font-medium text-[#6F480B] hover:bg-[#FFFBF0]"
+          >
+            Reconnect
+          </button>
         </div>
       )}
 
@@ -335,6 +385,7 @@ export function WaiterCallsPage() {
                       <tr>
                         <th className="px-4 py-3">Table</th>
                         <th className="px-4 py-3">Order</th>
+                        <th className="px-4 py-3">Note</th>
                         <th className="px-4 py-3">Requested</th>
                         <th className="px-4 py-3">Resolved</th>
                         <th className="px-4 py-3">Status</th>
@@ -348,6 +399,9 @@ export function WaiterCallsPage() {
                           </td>
                           <td className="px-4 py-3 text-xs font-medium tabular-nums text-[#548B55]">
                             {call.order_number || '—'}
+                          </td>
+                          <td className="max-w-[220px] truncate px-4 py-3 text-xs text-[#5C635C]">
+                            {call.note || '—'}
                           </td>
                           <td className="px-4 py-3 text-xs text-[#5C635C]">
                             {formatOrderDateTime(call.created_at)}

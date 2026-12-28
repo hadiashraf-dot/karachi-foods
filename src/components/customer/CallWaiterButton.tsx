@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { AlertCircle, BellRing, CheckCircle2, Loader2 } from 'lucide-react';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { requestWaiterCall } from '../../services/featureService';
@@ -16,9 +16,11 @@ interface CallWaiterButtonProps {
   label?: string;
 }
 
+const COOLDOWN_EVENT = 'kf-waiter-cooldown-updated';
 const getCooldownKey = (tableCode: string) => `kf_waiter_cd_${tableCode.trim().toLowerCase()}`;
 
 function readRemainingCooldown(tableCode: string): number {
+  if (!tableCode.trim()) return 0;
   try {
     const raw = window.sessionStorage.getItem(getCooldownKey(tableCode));
     if (!raw) return 0;
@@ -30,6 +32,7 @@ function readRemainingCooldown(tableCode: string): number {
 }
 
 function persistCooldown(tableCode: string, seconds: number): void {
+  const cleanKey = tableCode.trim().toLowerCase();
   try {
     window.sessionStorage.setItem(
       getCooldownKey(tableCode),
@@ -38,12 +41,17 @@ function persistCooldown(tableCode: string, seconds: number): void {
   } catch {
     // Ignore storage errors
   }
+  window.dispatchEvent(
+    new CustomEvent<{ tableKey: string; seconds: number }>(COOLDOWN_EVENT, {
+      detail: { tableKey: cleanKey, seconds: Math.max(1, seconds) },
+    })
+  );
 }
 
 /**
  * Reusable mobile-first Call Waiter button with confirmation dialog,
- * cooldown persistence across refreshes, duplicate-tap protection,
- * and automatic dine-in order association.
+ * optional short note, cooldown persistence/sync across instances,
+ * duplicate-tap protection, and automatic dine-in order association.
  */
 export function CallWaiterButton({
   tableCode,
@@ -58,14 +66,33 @@ export function CallWaiterButton({
   const { showToast } = useToast();
   const [dialogOpen, setDialogOpen] = useState(false);
   const [calling, setCalling] = useState(false);
+  const [note, setNote] = useState('');
   const [cooldown, setCooldown] = useState(() => readRemainingCooldown(tableCode));
   const [notified, setNotified] = useState(() => readRemainingCooldown(tableCode) > 0);
   const [error, setError] = useState<string | null>(null);
 
+  // Synchronous ref prevents two rapid taps in the same render frame from firing duplicate RPC calls
+  const submittingRef = useRef(false);
+
   useEffect(() => {
     const rem = readRemainingCooldown(tableCode);
     setCooldown(rem);
-    if (rem > 0) setNotified(true);
+    setNotified(rem > 0);
+  }, [tableCode]);
+
+  // Keep multiple CallWaiterButton instances (e.g. hero + floating on MenuPage) in sync
+  useEffect(() => {
+    const tableKey = tableCode.trim().toLowerCase();
+    const onSync = (e: Event) => {
+      const detail = (e as CustomEvent<{ tableKey: string; seconds: number }>).detail;
+      if (detail?.tableKey === tableKey) {
+        const rem = readRemainingCooldown(tableCode);
+        setCooldown(rem);
+        setNotified(rem > 0);
+      }
+    };
+    window.addEventListener(COOLDOWN_EVENT, onSync);
+    return () => window.removeEventListener(COOLDOWN_EVENT, onSync);
   }, [tableCode]);
 
   useEffect(() => {
@@ -73,36 +100,46 @@ export function CallWaiterButton({
     const timer = window.setInterval(() => {
       const rem = readRemainingCooldown(tableCode);
       setCooldown(rem);
+      if (rem <= 0) {
+        setNotified(false);
+      }
     }, 1000);
     return () => window.clearInterval(timer);
   }, [cooldown, tableCode]);
 
+  if (!tableCode || !tableCode.trim()) {
+    return null;
+  }
+
   const openConfirm = () => {
-    if (calling || cooldown > 0) return;
+    if (submittingRef.current || calling || cooldown > 0) return;
     setError(null);
     setDialogOpen(true);
   };
 
   const handleConfirm = async () => {
-    if (calling || cooldown > 0) return;
+    if (submittingRef.current || calling || cooldown > 0) return;
+    submittingRef.current = true;
     setCalling(true);
     setError(null);
     try {
       const res = await requestWaiterCall(tableCode, restaurantSlug, {
+        note: note.trim() || null,
         orderId: orderId || null,
         trackingCode: trackingCode || null,
       });
-      const cd = res.cooldown_seconds || 90;
+      const cd = Math.max(1, Number(res.cooldown_seconds) || 90);
       persistCooldown(tableCode, cd);
       setCooldown(cd);
       setNotified(true);
+      setNote('');
       setDialogOpen(false);
       showToast('Your waiter has been notified. Please wait.', 'success');
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Unable to call a waiter right now.';
       setError(msg);
       showToast(msg, 'error');
-      const secMatch = msg.match(/(\d+)\s*seconds/i);
+      const secMatch = msg.match(/wait\s+(\d+)\s*seconds/i);
       if (secMatch) {
         const secs = Math.max(1, Number(secMatch[1]) || 60);
         persistCooldown(tableCode, secs);
@@ -111,8 +148,15 @@ export function CallWaiterButton({
         setDialogOpen(false);
       }
     } finally {
+      submittingRef.current = false;
       setCalling(false);
     }
+  };
+
+  const closeDialog = () => {
+    if (calling || submittingRef.current) return;
+    setDialogOpen(false);
+    setError(null);
   };
 
   const buttonClasses = (() => {
@@ -145,12 +189,42 @@ export function CallWaiterButton({
     <BellRing className="h-4 w-4" />
   );
 
-  const displayLabel =
-    cooldown > 0
+  const displayLabel = calling
+    ? 'Sending...'
+    : cooldown > 0
       ? variant === 'floating'
         ? `Notified (${cooldown}s)`
         : `Waiter Notified (${cooldown}s)`
       : label;
+
+  const dialogBody = (
+    <div className="space-y-3">
+      <div>
+        <label
+          htmlFor={`waiter-note-${variant}-${tableCode}`}
+          className="mb-1.5 block text-xs font-medium text-[#5C635C]"
+        >
+          Optional note for staff
+        </label>
+        <input
+          id={`waiter-note-${variant}-${tableCode}`}
+          type="text"
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+          disabled={calling}
+          maxLength={200}
+          placeholder="e.g. Need water, extra napkins, or the bill"
+          className="w-full rounded-xl border border-[#E5EDE3] bg-[#FFFFFF] px-3.5 py-2.5 text-sm text-[#252A25] placeholder:text-[#9AA19A] focus:border-[#548B55] focus:outline-none focus:ring-2 focus:ring-[#548B55]/15 disabled:opacity-60"
+        />
+      </div>
+      {error && (
+        <div className="flex items-start gap-2 rounded-xl border border-[#F3CACA] bg-[#FDF1F1] p-3 text-xs text-[#9F2B2B]">
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>{error}</span>
+        </div>
+      )}
+    </div>
+  );
 
   if (variant === 'banner') {
     return (
@@ -208,19 +282,9 @@ export function CallWaiterButton({
           cancelLabel="Cancel"
           loading={calling}
           onConfirm={() => void handleConfirm()}
-          onCancel={() => {
-            if (!calling) {
-              setDialogOpen(false);
-              setError(null);
-            }
-          }}
+          onCancel={closeDialog}
         >
-          {error && (
-            <div className="flex items-start gap-2 rounded-xl border border-[#F3CACA] bg-[#FDF1F1] p-3 text-xs text-[#9F2B2B]">
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-              <span>{error}</span>
-            </div>
-          )}
+          {dialogBody}
         </ConfirmDialog>
       </>
     );
@@ -247,19 +311,9 @@ export function CallWaiterButton({
         cancelLabel="Cancel"
         loading={calling}
         onConfirm={() => void handleConfirm()}
-        onCancel={() => {
-          if (!calling) {
-            setDialogOpen(false);
-            setError(null);
-          }
-        }}
+        onCancel={closeDialog}
       >
-        {error && (
-          <div className="flex items-start gap-2 rounded-xl border border-[#F3CACA] bg-[#FDF1F1] p-3 text-xs text-[#9F2B2B]">
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-            <span>{error}</span>
-          </div>
-        )}
+        {dialogBody}
       </ConfirmDialog>
     </>
   );

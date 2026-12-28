@@ -233,8 +233,6 @@ export interface PublicTrackedOrder {
   special_instructions: string | null;
   payment_method: PaymentMethod;
   payment_status?: PaymentStatus;
-  payment_reference?: string | null;
-  payment_rejection_reason?: string | null;
   subtotal: number;
   tax_amount: number;
   service_charge_amount: number;
@@ -255,6 +253,7 @@ export interface PublicTrackedOrder {
 }
 
 export interface PlaceOrderResponse {
+  restaurant_id?: string;
   order_id: string;
   order_number: string;
   tracking_code: string;

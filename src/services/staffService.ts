@@ -356,6 +356,19 @@ export async function deleteTable(id: string): Promise<void> {
 }
 
 // ---------------- SETTINGS ----------------
+export async function fetchRestaurantIdentity(
+  restaurantId: string
+): Promise<{ id: string; slug: string; name: string } | null> {
+  const sb = requireSupabase();
+  const { data, error } = await sb
+    .from('restaurants')
+    .select('id, slug, name')
+    .eq('id', restaurantId)
+    .maybeSingle();
+  if (error) return null;
+  return (data as { id: string; slug: string; name: string } | null) || null;
+}
+
 export async function fetchRestaurantSettings(restaurantId: string): Promise<RestaurantSettings> {
   const sb = requireSupabase();
   const { data, error } = await sb

@@ -2,7 +2,7 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import { ShoppingBag, Search, MapPin, ShieldCheck } from 'lucide-react';
 import { useCart } from '../../context/CartContext';
-import { useBranding } from '../../context/BrandingContext';
+import { getBrandInitial, useBranding } from '../../context/BrandingContext';
 import { DEFAULT_RESTAURANT_SLUG } from '../../lib/format';
 
 interface CustomerHeaderProps {
@@ -39,7 +39,7 @@ export function CustomerHeader({
             />
           ) : (
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#244B32] font-heading text-base font-semibold text-white">
-              {(displayName || 'K').slice(0, 1).toUpperCase()}
+              {getBrandInitial(displayName)}
             </div>
           )}
           <div className="min-w-0">

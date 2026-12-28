@@ -73,52 +73,95 @@ export interface RequestWaiterCallResult {
   order_id?: string | null;
   order_number?: string | null;
   status: WaiterCallStatus;
+  note?: string | null;
   created_at: string;
   cooldown_seconds: number;
 }
 
-// Unique sequence so StaffLayout and WaiterCallsPage never collide on the same Realtime channel topic
-let waiterChannelSeq = 0;
+export type WaiterRealtimeStatus = 'connecting' | 'connected' | 'reconnecting' | 'error';
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const WAITER_MUTE_KEY = 'kf_waiter_muted';
+const WAITER_MUTE_EVENT = 'kf-waiter-mute-changed';
+
+export function isWaiterSoundMuted(): boolean {
+  try {
+    return window.localStorage.getItem(WAITER_MUTE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function setWaiterSoundMuted(muted: boolean): void {
+  try {
+    window.localStorage.setItem(WAITER_MUTE_KEY, muted ? '1' : '0');
+  } catch {
+    // Ignore storage errors
+  }
+  window.dispatchEvent(new CustomEvent<boolean>(WAITER_MUTE_EVENT, { detail: muted }));
+}
+
+export function subscribeToWaiterMute(onChange: (muted: boolean) => void): () => void {
+  const onCustom = (e: Event) => {
+    const next = Boolean((e as CustomEvent<boolean>).detail);
+    onChange(next);
+  };
+  const onStorage = (e: StorageEvent) => {
+    if (e.key === WAITER_MUTE_KEY) {
+      onChange(e.newValue === '1');
+    }
+  };
+  window.addEventListener(WAITER_MUTE_EVENT, onCustom);
+  window.addEventListener('storage', onStorage);
+  return () => {
+    window.removeEventListener(WAITER_MUTE_EVENT, onCustom);
+    window.removeEventListener('storage', onStorage);
+  };
+}
 
 export async function requestWaiterCall(
   tableCode: string,
   restaurantSlug: string = DEFAULT_RESTAURANT_SLUG,
   options?: {
-    note?: string;
+    note?: string | null;
     orderId?: string | null;
     trackingCode?: string | null;
   }
 ): Promise<RequestWaiterCallResult> {
+  const cleanTableCode = tableCode.trim();
+  const cleanSlug = (restaurantSlug || DEFAULT_RESTAURANT_SLUG).trim();
+  if (!cleanTableCode) {
+    throw new Error('A valid dine-in table number is required to call a waiter.');
+  }
+
+  const rawOrderId = options?.orderId?.trim() || '';
+  const validOrderId = rawOrderId && UUID_REGEX.test(rawOrderId) ? rawOrderId : null;
+  const cleanTrackingCode = options?.trackingCode?.trim() || null;
+  const cleanNote = options?.note?.trim().slice(0, 200) || null;
+
   const sb = requireSupabase();
-  const baseParams = {
-    p_restaurant_slug: restaurantSlug,
-    p_table_code: tableCode.trim(),
-    p_client_fingerprint: getClientFingerprint(),
-    p_note: options?.note?.trim() || null,
-  };
 
   try {
-    // Try latest 6-arg RPC that associates the customer's dine-in order when available
-    let { data, error } = await sb.rpc('request_waiter_call', {
-      ...baseParams,
-      p_order_id: options?.orderId || null,
-      p_tracking_code: options?.trackingCode?.trim() || null,
+    const { data, error } = await sb.rpc('request_waiter_call', {
+      p_restaurant_slug: cleanSlug,
+      p_table_code: cleanTableCode,
+      p_client_fingerprint: getClientFingerprint(),
+      p_note: cleanNote,
+      p_order_id: validOrderId,
+      p_tracking_code: cleanTrackingCode,
     });
-
-    // Backwards compatibility if 20261226_kds_waiter_reviews_refinement.sql has not run yet
-    if (error && (error.code === 'PGRST202' || /could not find the function/i.test(error.message))) {
-      const legacy = await sb.rpc('request_waiter_call', baseParams);
-      data = legacy.data;
-      error = legacy.error;
-    }
 
     if (error) {
       if (isMissingRelationOrFn(error)) {
         throw new Error(
-          'Waiter calling is not set up in the database yet. Please run supabase/migrations/20261226_waiter_calls_fix.sql in Supabase SQL Editor or signal a nearby staff member.'
+          'Waiter calling is not set up in the database yet. Please run supabase/migrations/20261226_waiter_calls_production_fix.sql in Supabase SQL Editor or signal a nearby staff member.'
         );
       }
       throw new Error(error.message || 'Unable to notify a waiter right now.');
+    }
+
+    if (!data || typeof data !== 'object' || !('id' in data)) {
+      throw new Error('No confirmation received from the server. Please try again or alert a staff member.');
     }
 
     return data as RequestWaiterCallResult;
@@ -175,19 +218,77 @@ export async function updateWaiterCallStatus(
     .select()
     .single();
 
-  if (error) throw new Error(error.message || 'Unable to update waiter call status.');
+  if (error) {
+    if (isMissingRelationOrFn(error)) {
+      throw new Error(
+        'Waiter calls table is missing. Run supabase/migrations/20261226_waiter_calls_production_fix.sql in Supabase SQL Editor.'
+      );
+    }
+    throw new Error(error.message || 'Unable to update waiter call status.');
+  }
   return data as WaiterCall;
 }
 
-export function subscribeToWaiterCalls(
-  restaurantId: string,
-  onInsert: (call: WaiterCall) => void,
-  onUpdate: () => void
-): () => void {
-  if (!supabase || !restaurantId) return () => {};
+// -----------------------------------------------------------------------------
+// Shared Ref-Counted Realtime Subscription Multiplexer (1 channel per restaurant)
+// Prevents duplicate subscriptions across StaffLayout and WaiterCallsPage,
+// exposes connection status, and automatically reconnects with backoff.
+// -----------------------------------------------------------------------------
+interface WaiterCallListener {
+  onInsert: (call: WaiterCall) => void;
+  onUpdate: (call: WaiterCall) => void;
+  onStatusChange?: (status: WaiterRealtimeStatus) => void;
+}
+
+interface WaiterChannelEntry {
+  restaurantId: string;
+  listeners: Set<WaiterCallListener>;
+  channel: ReturnType<NonNullable<typeof supabase>['channel']> | null;
+  status: WaiterRealtimeStatus;
+  retryAttempt: number;
+  retryTimer: number | null;
+  disposed: boolean;
+  seq: number;
+}
+
+const waiterChannels = new Map<string, WaiterChannelEntry>();
+const MAX_RETRY_MS = 30000;
+
+function notifyWaiterStatus(entry: WaiterChannelEntry, next: WaiterRealtimeStatus): void {
+  entry.status = next;
+  entry.listeners.forEach((listener) => {
+    listener.onStatusChange?.(next);
+  });
+}
+
+function clearWaiterRetryTimer(entry: WaiterChannelEntry): void {
+  if (entry.retryTimer !== null) {
+    window.clearTimeout(entry.retryTimer);
+    entry.retryTimer = null;
+  }
+}
+
+function teardownWaiterChannel(entry: WaiterChannelEntry): void {
+  clearWaiterRetryTimer(entry);
+  if (entry.channel && supabase) {
+    const ch = entry.channel;
+    entry.channel = null;
+    try {
+      void supabase.removeChannel(ch);
+    } catch {
+      // Ignore cleanup errors during unmount/reconnect
+    }
+  }
+}
+
+function connectWaiterChannel(entry: WaiterChannelEntry): void {
+  if (entry.disposed || entry.listeners.size === 0 || !supabase) return;
   const sb = supabase;
-  waiterChannelSeq += 1;
-  const topic = `waiter-calls-${restaurantId}-${waiterChannelSeq}`;
+  teardownWaiterChannel(entry);
+
+  entry.seq += 1;
+  const topic = `waiter-calls-${entry.restaurantId}-${entry.seq}`;
+  notifyWaiterStatus(entry, entry.retryAttempt > 0 ? 'reconnecting' : 'connecting');
 
   try {
     const channel = sb
@@ -198,11 +299,12 @@ export function subscribeToWaiterCalls(
           event: 'INSERT',
           schema: 'public',
           table: 'waiter_calls',
-          filter: `restaurant_id=eq.${restaurantId}`,
+          filter: `restaurant_id=eq.${entry.restaurantId}`,
         },
         (payload) => {
           if (payload?.new) {
-            onInsert(payload.new as WaiterCall);
+            const row = payload.new as WaiterCall;
+            entry.listeners.forEach((l) => l.onInsert(row));
           }
         }
       )
@@ -212,25 +314,92 @@ export function subscribeToWaiterCalls(
           event: 'UPDATE',
           schema: 'public',
           table: 'waiter_calls',
-          filter: `restaurant_id=eq.${restaurantId}`,
+          filter: `restaurant_id=eq.${entry.restaurantId}`,
         },
-        () => {
-          onUpdate();
+        (payload) => {
+          if (payload?.new) {
+            const row = payload.new as WaiterCall;
+            entry.listeners.forEach((l) => l.onUpdate(row));
+          }
         }
       )
-      .subscribe();
+      .subscribe((subStatus) => {
+        if (entry.disposed || entry.channel !== channel) return;
+        if (subStatus === 'SUBSCRIBED') {
+          entry.retryAttempt = 0;
+          clearWaiterRetryTimer(entry);
+          notifyWaiterStatus(entry, 'connected');
+        } else if (subStatus === 'CHANNEL_ERROR' || subStatus === 'TIMED_OUT' || subStatus === 'CLOSED') {
+          notifyWaiterStatus(entry, subStatus === 'CLOSED' ? 'reconnecting' : 'error');
+          if (entry.listeners.size > 0 && entry.retryTimer === null) {
+            const delay = Math.min(MAX_RETRY_MS, 2000 * Math.pow(2, entry.retryAttempt));
+            entry.retryAttempt += 1;
+            entry.retryTimer = window.setTimeout(() => {
+              entry.retryTimer = null;
+              connectWaiterChannel(entry);
+            }, delay);
+          }
+        }
+      });
 
-    return () => {
-      try {
-        void sb.removeChannel(channel);
-      } catch {
-        // Ignore cleanup errors during unmount
-      }
-    };
+    entry.channel = channel;
   } catch (err) {
     console.warn('Waiter calls realtime subscription skipped:', err);
-    return () => {};
+    notifyWaiterStatus(entry, 'error');
   }
+}
+
+export function reconnectWaiterCallsChannel(restaurantId: string): void {
+  const entry = waiterChannels.get(restaurantId);
+  if (!entry || entry.disposed) return;
+  entry.retryAttempt = 0;
+  connectWaiterChannel(entry);
+}
+
+export function subscribeToWaiterCalls(
+  restaurantId: string,
+  onInsert: (call: WaiterCall) => void,
+  onUpdate: (call: WaiterCall) => void,
+  onStatusChange?: (status: WaiterRealtimeStatus) => void
+): () => void {
+  if (!supabase || !restaurantId) return () => {};
+
+  let entry = waiterChannels.get(restaurantId);
+  const listener: WaiterCallListener = { onInsert, onUpdate, onStatusChange };
+
+  if (!entry || entry.disposed) {
+    entry = {
+      restaurantId,
+      listeners: new Set(),
+      channel: null,
+      status: 'connecting',
+      retryAttempt: 0,
+      retryTimer: null,
+      disposed: false,
+      seq: 0,
+    };
+    waiterChannels.set(restaurantId, entry);
+  }
+
+  entry.listeners.add(listener);
+
+  if (!entry.channel) {
+    connectWaiterChannel(entry);
+  } else {
+    onStatusChange?.(entry.status);
+  }
+
+  const activeEntry = entry;
+  return () => {
+    activeEntry.listeners.delete(listener);
+    if (activeEntry.listeners.size === 0) {
+      activeEntry.disposed = true;
+      teardownWaiterChannel(activeEntry);
+      if (waiterChannels.get(restaurantId) === activeEntry) {
+        waiterChannels.delete(restaurantId);
+      }
+    }
+  };
 }
 
 // =============================================================================

@@ -21,6 +21,7 @@ import { useToast } from '../context/ToastContext';
 import { useBranding } from '../context/BrandingContext';
 import { fetchPublicSettings } from '../services/menuService';
 import {
+  attachOrderPaymentDetails,
   recordOrderMarketingConsent,
   submitCustomerOrder,
 } from '../services/orderService';
@@ -223,13 +224,10 @@ export function CheckoutPage() {
 
     setSubmitting(true);
     try {
-      let receiptPath: string | null = null;
-      if (paymentMethod !== 'cash' && receiptFile) {
-        receiptPath = await uploadPaymentReceipt(receiptFile);
-      }
-
       const normalizedPhone = rawPhone ? normalizePkPhoneForCrm(rawPhone) : null;
+      const trimmedRef = paymentMethod === 'cash' ? null : paymentReference.trim() || null;
 
+      // Step 1: Create the order FIRST so receipt storage policies can validate it.
       const response = await submitCustomerOrder({
         restaurantSlug: restaurantSlug || DEFAULT_RESTAURANT_SLUG,
         orderType,
@@ -239,30 +237,68 @@ export function CheckoutPage() {
         customerPhone: normalizedPhone,
         specialInstructions: specialInstructions.trim() || null,
         paymentMethod,
-        paymentReference: paymentMethod === 'cash' ? null : paymentReference.trim() || null,
-        paymentReceiptPath: receiptPath,
+        paymentReference: trimmedRef,
+        paymentReceiptPath: null,
         items,
         idempotencyKey: idempotencyKeyRef.current,
       });
 
+      let finalResponse = response;
+
+      // Step 2: Upload optional receipt under receipts/<restaurant_id>/<tracking_code>/<file>
+      // and attach reference/receipt via submit_order_payment_details().
+      if (paymentMethod !== 'cash' && (receiptFile || trimmedRef)) {
+        try {
+          let receiptPath: string | null = null;
+          if (receiptFile) {
+            if (!response.restaurant_id) {
+              throw new Error(
+                'Receipt upload requires the latest database migration. Please share your receipt with staff.'
+              );
+            }
+            receiptPath = await uploadPaymentReceipt(
+              receiptFile,
+              response.restaurant_id,
+              response.tracking_code
+            );
+          }
+          const updatedPayment = await attachOrderPaymentDetails({
+            trackingCode: response.tracking_code,
+            paymentMethod,
+            paymentReference: trimmedRef,
+            receiptPath,
+          });
+          finalResponse = {
+            ...response,
+            payment_status: updatedPayment.payment_status as typeof response.payment_status,
+          };
+        } catch (uploadErr) {
+          const msg = uploadErr instanceof Error ? uploadErr.message : 'Payment proof submission failed.';
+          showToast(
+            `Order ${response.order_number} was placed, but payment proof failed: ${msg}`,
+            'error'
+          );
+        }
+      }
+
       if (marketingOptIn && normalizedPhone) {
-        await recordOrderMarketingConsent(response.tracking_code, true);
+        await recordOrderMarketingConsent(finalResponse.tracking_code, true);
       }
 
       if (orderType === 'dine_in' && effectiveTable) {
         saveActiveDineInOrder({
-          orderId: response.order_id,
-          orderNumber: response.order_number,
-          trackingCode: response.tracking_code,
+          orderId: finalResponse.order_id,
+          orderNumber: finalResponse.order_number,
+          trackingCode: finalResponse.tracking_code,
           tableCode: effectiveTable,
         });
       }
 
       clearCart();
-      showToast(`Order ${response.order_number} placed successfully!`, 'success');
-      navigate(`/order-confirmation/${encodeURIComponent(response.tracking_code)}`, {
+      showToast(`Order ${finalResponse.order_number} placed successfully!`, 'success');
+      navigate(`/order-confirmation/${encodeURIComponent(finalResponse.tracking_code)}`, {
         replace: true,
-        state: { confirmation: response },
+        state: { confirmation: finalResponse },
       });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to place your order.');

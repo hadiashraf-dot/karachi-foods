@@ -249,7 +249,7 @@ export function TrackOrderPage() {
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div>
                   <p className="text-xs font-medium uppercase tracking-wider text-[#747B74]">
-                    {order.restaurant_name}
+                    {order.restaurant_name || branding.restaurantName}
                   </p>
                   <h2 className="mt-0.5 font-heading text-2xl font-semibold tabular-nums text-[#244B32]">
                     {order.order_number}
@@ -292,7 +292,6 @@ export function TrackOrderPage() {
                       <strong className="text-[#252A25]">
                         {PAYMENT_METHOD_LABELS[order.payment_method] || order.payment_method}
                       </strong>
-                      {order.payment_reference && ` · Ref ${order.payment_reference}`}
                     </span>
                     <span
                       className={`inline-flex items-center rounded-md border px-2 py-0.5 font-medium ${pMeta.bgClass} ${pMeta.borderClass} ${pMeta.textClass}`}
@@ -377,7 +376,7 @@ export function TrackOrderPage() {
                       Rate Your Experience
                     </h3>
                     <p className="mt-0.5 text-sm text-[#747B74]">
-                      We hope you enjoyed your meal from {order.restaurant_name}. Share your honest feedback with our team.
+                      We hope you enjoyed your meal from {order.restaurant_name || branding.restaurantName}. Share your honest feedback with our team.
                     </p>
                   </div>
                 </div>
@@ -421,7 +420,7 @@ export function TrackOrderPage() {
                       {order.review.admin_response && (
                         <div className="mt-3 rounded-lg border border-[#D5E6D2] bg-[#FFFFFF] p-3 text-xs">
                           <p className="font-medium text-[#244B32]">
-                            Response from {order.restaurant_name}
+                            Response from {order.restaurant_name || branding.restaurantName}
                           </p>
                           <p className="mt-1 text-[#5C635C]">{order.review.admin_response}</p>
                         </div>

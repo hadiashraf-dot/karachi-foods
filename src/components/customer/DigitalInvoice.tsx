@@ -7,6 +7,7 @@ import {
   PAYMENT_METHOD_LABELS,
   PAYMENT_STATUS_META,
 } from '../../lib/format';
+import { getBrandInitial, useBranding } from '../../context/BrandingContext';
 import { sanitizeImageUrl } from '../../lib/validation';
 import type { PublicTrackedOrder } from '../../types/database';
 
@@ -16,7 +17,9 @@ interface DigitalInvoiceProps {
 }
 
 export function DigitalInvoice({ order, showPrintButton = true }: DigitalInvoiceProps) {
-  const logoUrl = sanitizeImageUrl(order.restaurant_logo_url);
+  const { branding } = useBranding();
+  const restaurantName = order.restaurant_name || branding.restaurantName;
+  const logoUrl = sanitizeImageUrl(order.restaurant_logo_url || branding.logoUrl);
   const paymentStatus = order.payment_status || 'unpaid';
   const payMeta = PAYMENT_STATUS_META[paymentStatus];
   const orderMeta = ORDER_STATUS_META[order.status];
@@ -40,12 +43,12 @@ export function DigitalInvoice({ order, showPrintButton = true }: DigitalInvoice
           {logoUrl ? (
             <img
               src={logoUrl}
-              alt={order.restaurant_name}
+              alt={restaurantName}
               className="h-12 w-12 shrink-0 rounded-xl border border-[#E5EDE3] bg-[#FFFFFF] object-cover"
             />
           ) : (
             <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-[#244B32] font-heading text-lg font-semibold text-white">
-              {(order.restaurant_name || 'K').slice(0, 1).toUpperCase()}
+              {getBrandInitial(restaurantName)}
             </div>
           )}
           <div>
@@ -53,7 +56,7 @@ export function DigitalInvoice({ order, showPrintButton = true }: DigitalInvoice
               Digital Bill / Receipt
             </p>
             <h2 className="font-heading text-xl font-semibold text-[#252A25]">
-              {order.restaurant_name}
+              {restaurantName}
             </h2>
             <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#747B74]">
               {order.restaurant_address && (
@@ -112,9 +115,6 @@ export function DigitalInvoice({ order, showPrintButton = true }: DigitalInvoice
           <p className="mt-1 text-sm font-medium text-[#252A25]">
             {PAYMENT_METHOD_LABELS[order.payment_method] || order.payment_method}
           </p>
-          {order.payment_reference && (
-            <p className="mt-0.5 text-xs text-[#747B74]">Ref: {order.payment_reference}</p>
-          )}
         </div>
 
         <div>
@@ -127,8 +127,10 @@ export function DigitalInvoice({ order, showPrintButton = true }: DigitalInvoice
             {payIcon}
             {payMeta.label}
           </span>
-          {order.payment_rejection_reason && paymentStatus === 'rejected' && (
-            <p className="mt-1 text-xs text-[#9F2B2B]">{order.payment_rejection_reason}</p>
+          {paymentStatus === 'rejected' && (
+            <p className="mt-1 text-xs text-[#9F2B2B]">
+              Payment could not be verified. Please contact restaurant staff or pay at the counter.
+            </p>
           )}
         </div>
       </div>

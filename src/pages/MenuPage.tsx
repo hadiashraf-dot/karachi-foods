@@ -243,7 +243,7 @@ export function MenuPage() {
             <div className="overflow-hidden rounded-3xl border border-[#E5EDE3] bg-[#FFFFFF] shadow-md">
               <img
                 src={HERO_FOOD_IMAGE}
-                alt={bundle?.settings?.restaurant_name || 'Karachi Foods fresh Pakistani feast'}
+                alt={bundle?.settings?.restaurant_name || branding.restaurantName}
                 className="aspect-[16/10] w-full object-cover object-center"
               />
             </div>

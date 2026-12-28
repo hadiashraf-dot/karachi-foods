@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Loader2, ShieldCheck, AlertCircle } from 'lucide-react';
 import { signInStaff } from '../../services/staffService';
 import { useAuth } from '../../context/AuthContext';
-import { useBranding } from '../../context/BrandingContext';
+import { getBrandInitial, useBranding } from '../../context/BrandingContext';
 import { isSupabaseConfigured } from '../../services/supabase';
 import { DEFAULT_RESTAURANT_SLUG } from '../../lib/format';
 import { HERO_FOOD_IMAGE } from '../../components/ui/FoodImage';
@@ -60,7 +60,7 @@ export function LoginPage() {
               />
             ) : (
               <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#244B32] font-heading text-lg font-semibold text-white">
-                {(branding.restaurantName || 'K').slice(0, 1).toUpperCase()}
+                {getBrandInitial(branding.restaurantName)}
               </div>
             )}
             <div>
@@ -111,7 +111,7 @@ export function LoginPage() {
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="admin@karachifoods.pk"
+                placeholder="admin@restaurant.pk"
                 className="w-full rounded-xl border border-[#E5EDE3] bg-[#F3F8F1]/40 px-3.5 py-2.5 text-sm text-[#252A25] placeholder:text-[#9AA19A] focus:border-[#548B55] focus:bg-[#FFFFFF] focus:outline-none focus:ring-2 focus:ring-[#548B55]/15"
               />
             </div>

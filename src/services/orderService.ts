@@ -73,34 +73,17 @@ export async function submitCustomerOrder(input: PlaceOrderInput): Promise<Place
     p_client_fingerprint: input.clientFingerprint || getClientFingerprint(),
   };
 
-  // Try latest 13-arg RPC (supports online payment proof)
-  let { data, error } = await sb.rpc('place_order', {
-    ...withPinAndFp,
-    p_payment_reference:
-      paymentMethod === 'cash' ? null : input.paymentReference?.trim() || null,
-    p_payment_receipt_path:
-      paymentMethod === 'cash' ? null : input.paymentReceiptPath?.trim() || null,
-  });
-
-  // Backwards compatibility if 20261226 migration hasn't run yet
-  if (error && (error.code === 'PGRST202' || /could not find the function/i.test(error.message))) {
-    if (paymentMethod !== 'cash') {
-      throw new Error(
-        'Online payments require the latest database migration. Please ask restaurant staff or choose Cash / Pay at Restaurant.'
-      );
-    }
-    const mid = await sb.rpc('place_order', { ...withPinAndFp, p_payment_method: 'cash' });
-    data = mid.data;
-    error = mid.error;
-
-    if (error && (error.code === 'PGRST202' || /could not find the function/i.test(error.message))) {
-      const legacy = await sb.rpc('place_order', { ...baseParams, p_payment_method: 'cash' });
-      data = legacy.data;
-      error = legacy.error;
-    }
-  }
+  // Call the retained, hardened 11-argument place_order RPC directly.
+  // Online payment reference & receipt screenshot are attached immediately after
+  // order creation via submit_order_payment_details().
+  const { data, error } = await sb.rpc('place_order', withPinAndFp);
 
   if (error) {
+    if (error.code === 'PGRST202' || /could not find the function/i.test(error.message)) {
+      throw new Error(
+        'Database RPC signature is out of date. Please apply supabase/migrations/20261226_production_consolidated_upgrade.sql.'
+      );
+    }
     throw new Error(error.message || 'Unable to place your order. Please try again.');
   }
 
@@ -109,6 +92,31 @@ export async function submitCustomerOrder(input: PlaceOrderInput): Promise<Place
   }
 
   return data as PlaceOrderResponse;
+}
+
+/**
+ * Links an already-uploaded, order-scoped receipt path and/or transaction reference
+ * to a newly created order via the hardened submit_order_payment_details RPC.
+ */
+export async function attachOrderPaymentDetails(input: {
+  trackingCode: string;
+  paymentMethod: PaymentMethod;
+  paymentReference?: string | null;
+  receiptPath?: string | null;
+}): Promise<{ order_id: string; payment_method: PaymentMethod; payment_status: string }> {
+  const sb = requireSupabase();
+  const { data, error } = await sb.rpc('submit_order_payment_details', {
+    p_tracking_code: input.trackingCode.trim().toUpperCase(),
+    p_payment_method: input.paymentMethod,
+    p_payment_reference: input.paymentReference?.trim() || null,
+    p_receipt_path: input.receiptPath?.trim() || null,
+  });
+
+  if (error) {
+    throw new Error(error.message || 'Unable to attach payment proof to your order.');
+  }
+
+  return data as { order_id: string; payment_method: PaymentMethod; payment_status: string };
 }
 
 /**

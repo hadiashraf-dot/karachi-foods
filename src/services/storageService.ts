@@ -39,11 +39,24 @@ export async function uploadImageToStorage(
   return data.publicUrl;
 }
 
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const TRACKING_CODE_REGEX = /^DF-[0-9]+-[A-F0-9]{6,}$/i;
+const RECEIPT_EXT_BY_MIME: Record<string, string> = {
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+};
+
 /**
- * Upload a customer payment receipt screenshot into the PRIVATE `payment-receipts` bucket.
- * Returns the storage object path (e.g. `receipts/173...jpg`) so only admins can view via signed URL.
+ * Upload a customer payment receipt screenshot into the PRIVATE `payment-receipts` bucket
+ * under the validated order path `receipts/<restaurant_id>/<tracking_code>/<filename>`.
+ * Must be called AFTER place_order succeeds so the storage policy can verify the order.
  */
-export async function uploadPaymentReceipt(file: File): Promise<string> {
+export async function uploadPaymentReceipt(
+  file: File,
+  restaurantId: string,
+  trackingCode: string
+): Promise<string> {
   if (!RECEIPT_MIME_TYPES.has(file.type)) {
     throw new Error('Please upload a receipt image in JPG, PNG, or WebP format.');
   }
@@ -51,9 +64,18 @@ export async function uploadPaymentReceipt(file: File): Promise<string> {
     throw new Error('Receipt image must be smaller than 5 MB.');
   }
 
+  const cleanRestaurantId = restaurantId.trim().toLowerCase();
+  const cleanTrackingCode = trackingCode.trim().toUpperCase();
+  if (!UUID_REGEX.test(cleanRestaurantId)) {
+    throw new Error('Invalid restaurant reference for receipt upload.');
+  }
+  if (!TRACKING_CODE_REGEX.test(cleanTrackingCode)) {
+    throw new Error('Invalid order tracking code for receipt upload.');
+  }
+
   const sb = requireSupabase();
-  const ext = file.name.split('.').pop()?.toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg';
-  const objectPath = `receipts/${Date.now()}-${Math.random().toString(36).slice(2, 10)}.${ext}`;
+  const ext = RECEIPT_EXT_BY_MIME[file.type] || 'jpg';
+  const objectPath = `receipts/${cleanRestaurantId}/${cleanTrackingCode}/${Date.now()}-${Math.random().toString(36).slice(2, 10)}.${ext}`;
 
   const { error: uploadError } = await sb.storage.from(RECEIPT_BUCKET).upload(objectPath, file, {
     cacheControl: '3600',
